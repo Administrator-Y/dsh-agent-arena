@@ -655,13 +655,20 @@ window.__ModuleLoader__.load({
     const FILES = 9
     const RANKS = 10
 
+    /**
+     * The characters on the counters.
+     *
+     * Traditional forms, which is what a carved set uses and what the type reads
+     * best as: 車馬砲將 vs the simplified 车马炮将. The pieces are the one place in
+     * this window where the older forms are the right call.
+     */
     const GLYPHS = {
-      K: { red: '帅', black: '将' },
+      K: { red: '帥', black: '將' },
       A: { red: '仕', black: '士' },
       E: { red: '相', black: '象' },
-      H: { red: '马', black: '马' },
-      R: { red: '车', black: '车' },
-      C: { red: '炮', black: '炮' },
+      H: { red: '馬', black: '馬' },
+      R: { red: '車', black: '車' },
+      C: { red: '炮', black: '砲' },
       P: { red: '兵', black: '卒' },
     }
 
@@ -1893,7 +1900,13 @@ window.__ModuleLoader__.load({
       max-width: calc(var(--sq) * 0.82);
       max-height: calc(var(--sq) * 0.82);
       flex: 0 0 auto;
-      border-radius: calc(var(--sq) * 0.41);
+      /* A radius only rounds the corners of whatever box it is given. If anything
+         about the box is off -- a stretched flex item, a host rule, a variable that
+         failed to resolve -- the result is a rounded square rather than a counter.
+         clip-path draws the silhouette itself, so the shape is a circle no matter
+         what the box turns out to be. border-radius stays for the rim shadows. */
+      border-radius: 999px;
+      clip-path: circle(50%);
       display: flex; align-items: center; justify-content: center;
       overflow: hidden;
       transition:
