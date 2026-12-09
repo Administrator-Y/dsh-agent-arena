@@ -1900,13 +1900,12 @@ window.__ModuleLoader__.load({
       max-width: calc(var(--sq) * 0.82);
       max-height: calc(var(--sq) * 0.82);
       flex: 0 0 auto;
-      /* A radius only rounds the corners of whatever box it is given. If anything
-         about the box is off -- a stretched flex item, a host rule, a variable that
-         failed to resolve -- the result is a rounded square rather than a counter.
-         clip-path draws the silhouette itself, so the shape is a circle no matter
-         what the box turns out to be. border-radius stays for the rim shadows. */
-      border-radius: 999px;
-      clip-path: circle(50%);
+      /* One circle, drawn once. The box is already locked square above and both
+         axes are fixed, so a 50% radius IS the circle -- and unlike clip-path it
+         is the same curve the rim shadows are painted on. Clipping as well cut the
+         inset ring and its white hairline at the arc where the two circles did not
+         coincide, which read as a shape stamped out of a photograph. */
+      border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
       overflow: hidden;
       transition:
