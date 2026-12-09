@@ -2679,6 +2679,13 @@ window.__ModuleLoader__.load({
       // re-running on expand, the panel appeared at the pill's corner position
       // (clipped) and only snapped into view on the first drag.
       useLayoutEffect(() => {
+        // Immersive mode spans the viewport, so the panel's measured rect is the
+        // whole screen. Clamping the windowed position against THAT geometry pins
+        // it to the top-left corner (maxX collapses to the margin, maxY collapses
+        // to the caption bound), and exiting fullscreen then restores a window
+        // that was silently relocated. Nothing needs repairing while the panel
+        // fills the screen, so the windowed position is left untouched.
+        if (fullscreen) return undefined
         const repair = () => reclampIntoView(panelRef.current, positionRef.current, setPosition)
         window.addEventListener('resize', repair)
         const node = panelRef.current
