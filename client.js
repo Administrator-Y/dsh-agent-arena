@@ -1304,9 +1304,10 @@ window.__ModuleLoader__.load({
     .arena-icon-btn {
       display: inline-flex; align-items: center; justify-content: center;
       width: 30px; height: 30px; flex: 0 0 auto;
-      border: none; border-radius: 7px;
-      background: transparent; color: var(--ink-body);
-      cursor: pointer; font-size: 19px; line-height: 1; padding: 0;
+      border: none; border-radius: 999px;
+      background: rgba(150, 120, 70, .12); color: var(--ink-body);
+      cursor: pointer; font-size: 15px; line-height: 1; padding: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       transition: background 130ms ease, color 130ms ease;
     }
     .arena-icon-btn:hover { background: rgba(176, 52, 44, .14); color: var(--cinnabar); }
@@ -1663,15 +1664,25 @@ window.__ModuleLoader__.load({
     .arena-river {
       position: absolute;
       left: calc(var(--cell-w) / 2); right: calc(var(--cell-w) / 2);
-      top: calc(var(--cell-h) * 4.5);
-      height: var(--cell-h);
+      /* One pixel in from each rank line, so those lines stay visible as the
+         river's own edges. */
+      top: calc(var(--cell-h) * 4.5 + 1px);
+      height: calc(var(--cell-h) - 2px);
       display: flex; align-items: center; justify-content: center; gap: 14%;
-      background: none;
+      /* The river's job is to hide the vertical grid lines across this band. Its
+         own rules used to sit a pixel inside the rank lines, doubling them and
+         looking like a smear. The gradient is the board's own, sampled from the
+         band's position on it (a 10x tall layer centred on the box shows the
+         middle tenth), so the fill is seamless and only the lines are masked. */
+      background-image: linear-gradient(168deg, #f3e4c6 0%, #ecd9b4 44%, #e3cda2 100%);
+      background-size: 100% 1000%;
+      background-position: 0 50%;
+      background-repeat: no-repeat;
       box-shadow: none;
       color: rgba(112, 74, 40, .7);
       font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
-      /* The band is exactly one cell tall, so the type is sized against the cell
-         rather than the board: at 0.4 of the short side it looked like a caption. */
+      /* Sized against the cell, not the board: at 0.4 of the short side the
+         lettering read as a caption rather than as part of the board. */
       font-size: calc(var(--sq) * 0.56);
       font-weight: 700;
       letter-spacing: .18em;
@@ -3018,7 +3029,7 @@ window.__ModuleLoader__.load({
             event.stopPropagation()
             void onForget(match.id)
           },
-        }, '×'))
+        }, '✕'))
 
       /**
        * The match list, drawn over the board instead of above it.
