@@ -1165,6 +1165,7 @@ window.__ModuleLoader__.load({
       min-width: 0; min-height: 0;
       display: flex; flex-direction: column;
       overflow: hidden;
+      /* One cell: the board is 9 wide by 10 tall, so height/10 == width/9. */
       --sq: calc(var(--fs-board-h) / 10);
     }
     /* The stage is the board's footprint plus anything that floats over it. */
@@ -1604,7 +1605,10 @@ window.__ModuleLoader__.load({
          here: the board is 9 wide by 10 tall). */
       --cell-w: calc(100% / 9);
       --cell-h: calc(100% / 10);
-      --sq: calc(var(--arena-board-size, 440px) / 10);
+      /* A cell is one ninth of the board's width (the board is 9:10, so its
+         height divides identically). Dividing by 10 made the token 10% small,
+         which quietly shrank every piece and glyph. */
+      --sq: calc(var(--arena-board-size, 440px) / 9);
       aspect-ratio: 9 / 10;
       border-radius: 8px;
       padding: 0;
@@ -1876,11 +1880,22 @@ window.__ModuleLoader__.load({
        the side, which is how a real set is made. */
     .arena-piece {
       position: relative;
+      /* A percentage radius only draws a circle on a SQUARE box, and the box was
+         not square: as an inline-flex container its height was stretched by the
+         glyph's line box, so 50% produced elliptical corners -- a rounded square.
+         The box is now locked square in both axes and the radius is an explicit
+         half of that size, so no content can skew it again. */
+      box-sizing: border-box;
       width: calc(var(--sq) * 0.82);
       height: calc(var(--sq) * 0.82);
+      min-width: calc(var(--sq) * 0.82);
+      min-height: calc(var(--sq) * 0.82);
+      max-width: calc(var(--sq) * 0.82);
+      max-height: calc(var(--sq) * 0.82);
       flex: 0 0 auto;
-      border-radius: 50%;
-      display: inline-flex; align-items: center; justify-content: center;
+      border-radius: calc(var(--sq) * 0.41);
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
       transition:
         transform 150ms cubic-bezier(.2,.8,.3,1),
         box-shadow 150ms ease,
