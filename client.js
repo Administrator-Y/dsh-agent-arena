@@ -748,7 +748,23 @@ window.__ModuleLoader__.load({
               hover === name ? ' arena-piece-hover' : ''}${
               kingInCheck ? ' arena-piece-check' : ''}`,
             'aria-hidden': true,
-          }, h('span', { className: 'arena-piece-glyph' }, glyph))))
+          }, h('svg', {
+            className: 'arena-piece-svg',
+            viewBox: '0 0 100 100',
+            preserveAspectRatio: 'xMidYMid meet',
+            focusable: 'false',
+          },
+          // The disc, the rim and its hairline are all circles in this coordinate
+          // space, so they can never disagree with each other or with the box.
+          h('circle', { className: 'arena-piece-disc', cx: 50, cy: 50, r: 50 }),
+          h('circle', { className: 'arena-piece-rim', cx: 50, cy: 50, r: 46 }),
+          h('circle', { className: 'arena-piece-hair', cx: 50, cy: 50, r: 41 }),
+          h('text', {
+            className: 'arena-piece-glyph',
+            x: 50, y: 50,
+            textAnchor: 'middle',
+            dominantBaseline: 'central',
+          }, glyph)))))
         }
       }
 
@@ -1885,75 +1901,59 @@ window.__ModuleLoader__.load({
     /* 棋子: carved wooden discs on paper. Both sides share the same warm body so
        the board reads as one material; only the engraved glyph and its ring carry
        the side, which is how a real set is made. */
+    /* ---- counters ------------------------------------------------------------
+       Drawn as SVG, not as a styled box. Every box-based attempt -- a radius, a
+       clip path, both -- draws relative to the element's own aspect ratio, which
+       this window does not actually control: measured in the running app the box
+       was not square, so a 50% radius rounded the corners instead of making a
+       circle, and a 50% clip path drew a circle larger than the box and left its
+       corners behind. Inside a viewBox the geometry is fixed, so the disc is round
+       whatever the box turns out to be. */
     .arena-piece {
       position: relative;
-      /* A percentage radius only draws a circle on a SQUARE box, and the box was
-         not square: as an inline-flex container its height was stretched by the
-         glyph's line box, so 50% produced elliptical corners -- a rounded square.
-         The box is now locked square in both axes and the radius is an explicit
-         half of that size, so no content can skew it again. */
-      box-sizing: border-box;
       width: calc(var(--sq) * 0.82);
       height: calc(var(--sq) * 0.82);
-      min-width: calc(var(--sq) * 0.82);
-      min-height: calc(var(--sq) * 0.82);
-      max-width: calc(var(--sq) * 0.82);
-      max-height: calc(var(--sq) * 0.82);
       flex: 0 0 auto;
-      /* One circle, drawn once. The box is already locked square above and both
-         axes are fixed, so a 50% radius IS the circle -- and unlike clip-path it
-         is the same curve the rim shadows are painted on. Clipping as well cut the
-         inset ring and its white hairline at the arc where the two circles did not
-         coincide, which read as a shape stamped out of a photograph. */
-      border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
-      overflow: hidden;
       transition:
         transform 150ms cubic-bezier(.2,.8,.3,1),
-        box-shadow 150ms ease,
         filter 150ms ease;
-      box-shadow:
-        0 1px 1px rgba(88, 62, 28, .28),
-        0 3px 6px rgba(88, 62, 28, .22),
-        inset 0 1px 1px rgba(255, 255, 255, .95),
-        inset 0 -3px 5px rgba(140, 102, 54, .28);
+      filter: drop-shadow(0 2px 2px rgba(88, 62, 28, .28));
       z-index: 2;
     }
-    .arena-piece-red {
-      /* Warm cast, cinnabar ring: unmistakably the first side. */
-      background:
-        radial-gradient(circle at 34% 26%, #fffaf2 0%, #f8e6cd 40%, #eed3ae 72%, #ddbb90 100%);
-      color: #9e1f1b;
-      box-shadow:
-        0 1px 1px rgba(88, 62, 28, .3),
-        0 2px 6px rgba(120, 60, 40, .22),
-        inset 0 0 0 1.5px rgba(168, 35, 31, .58),
-        inset 0 0 0 3px rgba(255, 250, 240, .95),
-        inset 0 -2px 4px rgba(150, 100, 56, .2);
+    .arena-piece-svg {
+      display: block; width: 100%; height: 100%;
+      overflow: visible;
     }
-    .arena-piece-black {
-      /* Cool cast, charcoal ring: the mirror of the above, same material. */
-      background:
-        radial-gradient(circle at 34% 26%, #fbfaf6 0%, #ece7dc 40%, #d9d2c4 72%, #c2baa9 100%);
-      color: #23262a;
-      box-shadow:
-        0 1px 1px rgba(60, 56, 48, .3),
-        0 2px 6px rgba(60, 56, 48, .22),
-        inset 0 0 0 1.5px rgba(35, 38, 42, .58),
-        inset 0 0 0 3px rgba(255, 254, 250, .95),
-        inset 0 -2px 4px rgba(110, 104, 92, .2);
-    }
+    .arena-piece-disc { stroke: none; }
+    .arena-piece-rim { fill: none; stroke-width: 4; }
+    .arena-piece-hair { fill: none; stroke: rgba(255, 253, 246, .92); stroke-width: 2.5; }
+    /* Flat fills: a paint-server url() would need <defs> repeated in every
+       counter, and duplicate ids across a board are their own trap. The rim and
+       its hairline already give the disc its edge. */
+    .arena-piece-red .arena-piece-disc { fill: #f2e0c2; }
+    .arena-piece-red .arena-piece-rim { stroke: rgba(168, 35, 31, .82); }
+    .arena-piece-red { color: #9e1f1b; }
+    .arena-piece-black .arena-piece-disc { fill: #e6e0d4; }
+    .arena-piece-black .arena-piece-rim { stroke: rgba(35, 38, 42, .8); }
+    .arena-piece-black { color: #23262a; }
     .arena-piece-glyph {
-      font-size: calc(var(--sq) * 0.54);
-      font-weight: 700; line-height: 1;
-      text-shadow: 0 1px 0 rgba(255, 253, 246, .9);
       font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
+      font-weight: 700;
+      /* In viewBox units: the glyph is 62 of the 100 box. */
+      font-size: 62px;
+      fill: currentColor;
     }
+
     .arena-piece-hover { transform: translateY(-1px) scale(1.05); }
     /* A king in check breathes a cinnabar halo. It is the one piece that must be
        findable at a glance, and no colour on the board competes with it. */
-    .arena-piece-check {
-      animation: arena-check 1.5s ease-in-out infinite;
+    .arena-piece-check .arena-piece-rim {
+      animation: arena-check-rim 1.5s ease-in-out infinite;
+    }
+    @keyframes arena-check-rim {
+      0%, 100% { stroke: rgba(176, 52, 44, .85); stroke-width: 4; }
+      50% { stroke: rgba(176, 52, 44, 1); stroke-width: 7; }
     }
     @keyframes arena-check {
       0%, 100% {
