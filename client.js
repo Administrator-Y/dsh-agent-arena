@@ -680,7 +680,7 @@ window.__ModuleLoader__.load({
      * `board` is a 90-slot array of `{s, t}` or null, indexed `y * 9 + x` with
      * y 0 at Red's back rank.
      */
-    function Board({ board, legalMoves, interactive, selected, onSelect, label, lastMove, animating, fx }) {
+    function Board({ board, legalMoves, interactive, selected, onSelect, label, lastMove, animating, fx, checkSide }) {
       const [hover, setHover] = useState(null)
 
       const legalTargets = useMemo(() => {
@@ -711,10 +711,16 @@ window.__ModuleLoader__.load({
           const selectable = interactive && (originTargets.has(name) || (selected !== null && isTarget))
           const occupant = piece !== null && piece !== undefined ? piece : null
           const glyph = occupant === null ? '' : (GLYPHS[occupant.t]?.[occupant.s] ?? '?')
+          // A target square that already holds a piece is a capture, and is marked
+          // with a ring so taking is never confused with moving to an empty point.
+          const isTake = isTarget && occupant !== null
+          const kingInCheck = checkSide !== undefined && checkSide !== null
+            && occupant !== null && occupant.t === 'K' && occupant.s === checkSide
           cells.push(h('button', {
             key: name,
             type: 'button',
-            className: `arena-cell${isSelected ? ' arena-cell-selected' : ''}${isTarget ? ' arena-cell-target' : ''}`,
+            className: `arena-cell${isSelected ? ' arena-cell-selected' : ''}${
+              isTarget ? ' arena-cell-target' : ''}${isTake ? ' arena-cell-target-take' : ''}`,
             disabled: !selectable,
             'aria-label': `${name}${occupant === null ? '' : ` ${occupant.s === 'red' ? '红' : '黑'}`}`,
             'data-square': name,
@@ -725,7 +731,9 @@ window.__ModuleLoader__.load({
             onMouseEnter: () => setHover(name),
             onMouseLeave: () => setHover((current) => (current === name ? null : current)),
           }, occupant === null ? null : h('span', {
-            className: `arena-piece arena-piece-${occupant.s}${hover === name ? ' arena-piece-hover' : ''}`,
+            className: `arena-piece arena-piece-${occupant.s}${
+              hover === name ? ' arena-piece-hover' : ''}${
+              kingInCheck ? ' arena-piece-check' : ''}`,
             'aria-hidden': true,
           }, h('span', { className: 'arena-piece-glyph' }, glyph))))
         }
@@ -1011,14 +1019,55 @@ window.__ModuleLoader__.load({
       pointer-events: auto;
       width: 800px; max-width: calc(100vw - 32px);
       max-height: calc(100vh - 40px);
-      background: var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #fff));
-      backdrop-filter: var(--dsw-menu-backdrop-filter, none);
-      color: var(--dsw-alias-label-primary, #1a1a1a);
-      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
+      /* 宣纸: one warm sheet. The palette is deliberately fixed rather than
+         themed -- the arena is a printed board on paper, and a theme switch that
+         turned it grey would lose the material. Every colour below is derived
+         from these tokens so the whole surface stays consistent. */
+      --paper-base: #f7f1e4;
+      --paper-top: #fdfaf3;
+      --paper-raise: #fffdf8;
+      --paper-sink: #f2ead9;
+      --ink-strong: #3d3226;
+      --ink-body: #52452f;
+      --ink-soft: #8a7a63;
+      --rule: rgba(150, 120, 70, .26);
+      --rule-soft: rgba(150, 120, 70, .16);
+      --cinnabar: #b0342c;
+      --cinnabar-soft: rgba(176, 52, 44, .14);
+      background:
+        radial-gradient(120% 70% at 50% 0%, rgba(255, 253, 246, .85), transparent 62%),
+        linear-gradient(180deg, var(--paper-top) 0%, var(--paper-base) 58%, #f2ebdb 100%);
+      color: var(--ink-strong);
+      border: 1px solid var(--rule);
       border-radius: var(--dsw-radius-lg, 16px);
-      box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv2, 0 8px 28px rgba(0,0,0,.16)));
+      /* A printed sheet laid on a desk: a tight warm contact shadow plus a wide
+         soft one. A single flat drop shadow read as a browser dialog. */
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, .9) inset,
+        0 2px 6px rgba(88, 62, 28, .10),
+        0 18px 44px -14px rgba(88, 62, 28, .34),
+        0 0 0 1px rgba(255, 255, 255, .5);
       overflow: hidden; font-size: 13px;
     }
+    /* Paper tooth across the whole sheet. Drawn as a pseudo-element so it sits
+       under the content and never intercepts a click. */
+    .arena-panel::before {
+      content: ''; position: absolute; inset: 0; pointer-events: none;
+      background-image:
+        repeating-linear-gradient(93deg,
+          rgba(150, 120, 70, .028) 0px,
+          rgba(150, 120, 70, .028) 1px,
+          transparent 1px,
+          transparent 5px),
+        repeating-linear-gradient(7deg,
+          rgba(150, 120, 70, .02) 0px,
+          rgba(150, 120, 70, .02) 1px,
+          transparent 1px,
+          transparent 9px);
+      z-index: 0;
+    }
+    /* Every direct child paints above the tooth. */
+    .arena-panel > * { position: relative; z-index: 1; }
     .arena-panel-fs {
       /* DSH paints a native Windows caption row across the top of the frame and
          marks it -webkit-app-region: drag. That is an OS-level drag area: it
@@ -1152,17 +1201,30 @@ window.__ModuleLoader__.load({
       /* Horizontal insets live on the children so they cannot be lost. */
       padding: 7px 0;
       cursor: grab; user-select: none;
-      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.03));
-      border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.04));
+      background: linear-gradient(180deg, rgba(255, 253, 248, .96), rgba(247, 241, 228, .78));
+      border-bottom: 1px solid var(--rule-soft);
     }
     .arena-title {
-      font-size: 14px; font-weight: 600;
-      color: var(--dsw-alias-label-secondary, #4b5563);
+      display: flex; align-items: center; gap: 8px;
+      font-size: 14px; font-weight: 600; letter-spacing: .06em;
+      color: var(--ink-strong);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       min-width: 0;
       /* Explicit start inset: the header must never look flush against the
          rounded corner, even if the bar's own padding is overridden. */
-      padding-inline-start: 16px;
+      padding-inline-start: 14px;
+    }
+    /* A carved seal before the title: the one saturated mark in the chrome, and
+       the piece that makes the window read as a printed object. */
+    .arena-title::before {
+      content: '';
+      flex: 0 0 auto;
+      width: 13px; height: 13px; border-radius: 3px;
+      background:
+        radial-gradient(circle at 30% 26%, #c4453c, var(--cinnabar) 62%, #8c241d 100%);
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 235, 225, .5),
+        0 1px 2px rgba(120, 30, 22, .34);
     }
     /* One group, pushed to the trailing edge by the bar's space-between. */
     .arena-bar-group {
@@ -1176,13 +1238,13 @@ window.__ModuleLoader__.load({
       gap: 4px; padding: 0 8px; margin: 0;
       border: 0; border-radius: var(--dsw-radius-xs, 6px);
       background: transparent;
-      color: var(--dsw-alias-label-secondary, #4b5563);
+      color: var(--ink-body);
       font: inherit; font-size: 12px; line-height: 1;
       cursor: pointer; white-space: nowrap;
     }
     .arena-bar-btn:hover {
-      background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.07));
-      color: var(--dsw-alias-label-primary, #111);
+      background: rgba(150, 120, 70, .12);
+      color: var(--ink-strong);
     }
     .arena-bar-btn:focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px;
@@ -1194,16 +1256,16 @@ window.__ModuleLoader__.load({
        primary text so it still leads the group. */
     .arena-bar-primary {
       background: transparent;
-      color: var(--dsw-alias-label-primary, #111);
-      font-weight: 500;
+      color: var(--cinnabar);
+      font-weight: 600;
       padding-inline: 6px;
     }
     .arena-bar-primary:hover {
-      background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.07));
-      color: var(--dsw-alias-label-primary, #111);
+      background: var(--cinnabar-soft);
+      color: var(--cinnabar);
     }
     .arena-bar-primary .arena-bar-glyph {
-      color: var(--dsw-alias-label-secondary, #4b5563);
+      color: var(--cinnabar);
       font-size: 14px;
     }
     .arena-bar-glyph {
@@ -1516,26 +1578,36 @@ window.__ModuleLoader__.load({
       border-radius: 8px;
       padding: 0;
       background:
-        radial-gradient(120% 90% at 20% 0%, rgba(255,255,255,.35), transparent 55%),
-        linear-gradient(150deg, #e8cfa4 0%, #dcbb86 38%, #cfa96f 72%, #c19b60 100%);
+        radial-gradient(90% 60% at 50% 4%, rgba(255, 253, 245, .95), transparent 58%),
+        linear-gradient(168deg, #f3e4c6 0%, #ecd9b4 44%, #e3cda2 100%);
       box-shadow:
-        inset 0 0 0 2px rgba(120, 78, 34, .45),
-        inset 0 0 26px rgba(120, 78, 34, .22),
-        0 6px 18px rgba(60, 36, 10, .28);
+        inset 0 0 0 1px rgba(120, 88, 44, .46),
+        inset 0 0 0 3px rgba(248, 238, 218, .9),
+        inset 0 0 0 4px rgba(120, 88, 44, .22),
+        inset 0 2px 10px rgba(120, 84, 40, .16),
+        inset 0 -2px 10px rgba(120, 84, 40, .1),
+        0 2px 4px rgba(88, 62, 28, .12),
+        0 10px 24px -10px rgba(88, 62, 28, .34);
       user-select: none;
       overflow: hidden;
     }
     /* Wood grain: repeating thin diagonals at very low contrast. */
     .arena-board::before {
       content: ''; position: absolute; inset: 0; pointer-events: none;
-      background-image: repeating-linear-gradient(
-        97deg,
-        rgba(120, 78, 34, .05) 0px,
-        rgba(120, 78, 34, .05) 1px,
-        transparent 1px,
-        transparent 5px
-      );
-      opacity: .75;
+      /* Paper fibres replace the wood grain: two crossed hairline weaves at very
+         low contrast, which is what makes the surface read as fibrous. */
+      background-image:
+        repeating-linear-gradient(92deg,
+          rgba(150, 116, 66, .05) 0px,
+          rgba(150, 116, 66, .05) 1px,
+          transparent 1px,
+          transparent 4px),
+        repeating-linear-gradient(4deg,
+          rgba(150, 116, 66, .035) 0px,
+          rgba(150, 116, 66, .035) 1px,
+          transparent 1px,
+          transparent 7px);
+      opacity: .9;
     }
 
     .arena-grid { position: absolute; inset: 0; pointer-events: none; }
@@ -1547,11 +1619,11 @@ window.__ModuleLoader__.load({
       left: calc(var(--cell-w) / 2); right: calc(var(--cell-w) / 2);
       top: calc(var(--cell-h) / 2); bottom: calc(var(--cell-h) / 2);
       background-image:
-        linear-gradient(to right, rgba(92, 58, 22, .78) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(92, 58, 22, .78) 1px, transparent 1px);
+        linear-gradient(to right, rgba(96, 68, 32, .58) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(96, 68, 32, .58) 1px, transparent 1px);
       background-size: calc(100% / 8) 100%, 100% calc(100% / 9);
       background-position: 0 0;
-      box-shadow: 0 0 0 1px rgba(92, 58, 22, .78);
+      box-shadow: 0 0 0 1px rgba(96, 68, 32, .58);
     }
     /* Geometry shared by the grid, the river and the palaces.
        Two families of value are needed and they are NOT interchangeable:
@@ -1571,16 +1643,16 @@ window.__ModuleLoader__.load({
       height: var(--cell-h);
       display: flex; align-items: center; justify-content: center; gap: 18%;
       background: linear-gradient(180deg,
-        rgba(232, 207, 164, .96) 0%,
-        rgba(226, 198, 150, .99) 50%,
-        rgba(232, 207, 164, .96) 100%);
-      box-shadow: inset 0 1px 0 rgba(92,58,22,.5), inset 0 -1px 0 rgba(92,58,22,.5);
-      color: rgba(88, 54, 18, .72);
+        rgba(249, 241, 224, .55) 0%,
+        rgba(244, 233, 210, .9) 50%,
+        rgba(249, 241, 224, .55) 100%);
+      box-shadow: inset 0 1px 0 rgba(96,68,32,.24), inset 0 -1px 0 rgba(96,68,32,.24);
+      color: rgba(122, 82, 46, .62);
       font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
-      font-size: calc(var(--sq) * 0.42);
+      font-size: calc(var(--sq) * 0.4);
       font-weight: 700;
-      letter-spacing: .18em;
-      text-shadow: 0 1px 0 rgba(255, 248, 232, .55);
+      letter-spacing: .3em;
+      text-shadow: 0 1px 0 rgba(255, 252, 244, .85);
       user-select: none;
       pointer-events: none;
     }
@@ -1598,7 +1670,7 @@ window.__ModuleLoader__.load({
       left: calc(100% + 8px);
       width: calc(var(--cell-w) * 0.55);
       height: 1px;
-      background: rgba(92, 58, 22, .35);
+      background: rgba(96, 68, 32, .26);
     }
     .arena-river span::before { right: calc(100% + 8px); }
     /* Palace diagonals: an X across each side's 3x3 box (files d-f).
@@ -1614,14 +1686,14 @@ window.__ModuleLoader__.load({
     .arena-palace-top {
       top: calc(var(--cell-h) * 0.5);
       background:
-        linear-gradient(to bottom right, transparent calc(50% - 1px), rgba(92,58,22,.75) 50%, transparent calc(50% + 1px)),
-        linear-gradient(to bottom left, transparent calc(50% - 1px), rgba(92,58,22,.75) 50%, transparent calc(50% + 1px));
+        linear-gradient(to bottom right, transparent calc(50% - 1px), rgba(96,68,32,.55) 50%, transparent calc(50% + 1px)),
+        linear-gradient(to bottom left, transparent calc(50% - 1px), rgba(96,68,32,.55) 50%, transparent calc(50% + 1px));
     }
     .arena-palace-bottom {
       bottom: calc(var(--cell-h) * 0.5);
       background:
-        linear-gradient(to bottom right, transparent calc(50% - 1px), rgba(92,58,22,.75) 50%, transparent calc(50% + 1px)),
-        linear-gradient(to bottom left, transparent calc(50% - 1px), rgba(92,58,22,.75) 50%, transparent calc(50% + 1px));
+        linear-gradient(to bottom right, transparent calc(50% - 1px), rgba(96,68,32,.55) 50%, transparent calc(50% + 1px)),
+        linear-gradient(to bottom left, transparent calc(50% - 1px), rgba(96,68,32,.55) 50%, transparent calc(50% + 1px));
     }
 
     /* Last-move markers sit under the pieces. */
@@ -1630,8 +1702,19 @@ window.__ModuleLoader__.load({
       content: ''; position: absolute; inset: 18%;
       border-radius: 6px;
     }
-    .arena-mark-from::after { box-shadow: inset 0 0 0 2px rgba(37, 99, 235, .55); }
-    .arena-mark-to::after { background: rgba(37, 99, 235, .22); box-shadow: inset 0 0 0 2px rgba(37,99,235,.7); }
+    /* 朱砂: the origin is a quiet ring, the destination is a filled seal-print.
+       Ink-blue here read as a UI selection state rather than as a move. */
+    .arena-mark-from::after {
+      border-radius: 999px; inset: 24%;
+      box-shadow: inset 0 0 0 2px rgba(176, 52, 44, .45);
+    }
+    .arena-mark-to::after {
+      border-radius: 999px; inset: 6%;
+      background: radial-gradient(circle, rgba(176, 52, 44, .30), rgba(176, 52, 44, .08) 70%, transparent 78%);
+      box-shadow:
+        inset 0 0 0 2px rgba(176, 52, 44, .72),
+        0 0 10px rgba(176, 52, 44, .28);
+    }
 
     /* ---- squares and pieces ---- */
     .arena-cells {
@@ -1644,18 +1727,48 @@ window.__ModuleLoader__.load({
       font-family: inherit; -webkit-tap-highlight-color: transparent;
     }
     .arena-cell:disabled { cursor: default; }
-    .arena-cell:focus-visible { outline: 2px solid rgba(37,99,235,.8); outline-offset: -2px; border-radius: 6px; }
-    /* Legal-move hint: a soft ring plus a dot. */
+    .arena-cell:focus-visible { outline: 2px solid rgba(176,52,44,.7); outline-offset: -2px; border-radius: 6px; }
+    /* Legal-move hint: an ink dot, the way a printed diagram marks a choice. A
+       saturated green blob read as a game overlay, not as a printed board. */
     .arena-cell-target::before {
-      content: ''; position: absolute; width: 26%; height: 26%; border-radius: 999px;
-      background: radial-gradient(circle, rgba(34,197,94,.85), rgba(34,197,94,.35));
-      box-shadow: 0 0 8px rgba(34,197,94,.5);
+      content: ''; position: absolute; width: 24%; height: 24%; border-radius: 999px;
+      background: radial-gradient(circle, rgba(96, 68, 32, .58), rgba(96, 68, 32, .2));
     }
-    .arena-cell-selected { background: rgba(37, 99, 235, .16); }
+    /* A capture target gets a ring instead of a dot, so taking is never mistaken
+       for moving into an empty square. */
+    .arena-cell-target-take::before {
+      width: 76%; height: 76%;
+      background: none;
+      box-shadow: inset 0 0 0 2px rgba(176, 52, 44, .55);
+    }
+    .arena-cell-selected { background: rgba(176, 52, 44, .10); }
 
     /* A board cell is 1/9 wide by 1/10 tall, so it is not square. A piece sized
        with a percentage width plus aspect-ratio inherits that skew and renders as
        an ellipse. Sizing from one dimension keeps it a true circle. */
+    /* ---- captured material ---------------------------------------------------
+       Small discs under a player's model line: how much that side has taken. */
+    .arena-tray {
+      display: flex; flex-wrap: wrap; gap: 2px; align-items: center;
+      margin-top: 4px;
+    }
+    .arena-tray-piece {
+      width: 18px; height: 18px; flex: 0 0 18px;
+      border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
+      font-size: 10.5px; font-weight: 700; line-height: 1;
+      background: radial-gradient(circle at 34% 26%, #fffdf6, #f0e2c6 55%, #ddc8a4 100%);
+      box-shadow:
+        inset 0 0 0 1px rgba(140, 102, 54, .34),
+        0 1px 1px rgba(88, 62, 28, .18);
+    }
+    .arena-tray-red { color: #a8231f; }
+    .arena-tray-black { color: #2b2b2b; }
+
+    /* 棋子: carved wooden discs on paper. Both sides share the same warm body so
+       the board reads as one material; only the engraved glyph and its ring carry
+       the side, which is how a real set is made. */
     .arena-piece {
       position: relative;
       width: calc(var(--sq) * 0.82);
@@ -1663,38 +1776,67 @@ window.__ModuleLoader__.load({
       flex: 0 0 auto;
       border-radius: 50%;
       display: inline-flex; align-items: center; justify-content: center;
-      transition: transform 140ms cubic-bezier(.2,.8,.3,1), box-shadow 140ms ease;
+      transition:
+        transform 150ms cubic-bezier(.2,.8,.3,1),
+        box-shadow 150ms ease,
+        filter 150ms ease;
       box-shadow:
-        0 2px 3px rgba(60, 36, 10, .45),
-        inset 0 -2px 3px rgba(120, 78, 34, .35),
-        inset 0 2px 2px rgba(255,255,255,.85);
+        0 1px 1px rgba(88, 62, 28, .28),
+        0 3px 6px rgba(88, 62, 28, .22),
+        inset 0 1px 1px rgba(255, 255, 255, .95),
+        inset 0 -3px 5px rgba(140, 102, 54, .28);
       z-index: 2;
     }
     .arena-piece-red {
-      background: radial-gradient(circle at 34% 28%, #fffaf0 0%, #f7e7c8 45%, #e6cda2 78%, #d3b483 100%);
-      color: #9b1c14;
+      /* Warm cast, cinnabar ring: unmistakably the first side. */
+      background:
+        radial-gradient(circle at 34% 26%, #fffaf2 0%, #f8e6cd 40%, #eed3ae 72%, #ddbb90 100%);
+      color: #9e1f1b;
       box-shadow:
-        0 2px 4px rgba(60, 36, 10, .5),
-        inset 0 0 0 2px rgba(155, 28, 20, .55),
-        inset 0 0 0 4px rgba(255, 250, 240, .9),
-        inset 0 -2px 4px rgba(120, 78, 34, .35);
+        0 1px 1px rgba(88, 62, 28, .32),
+        0 3px 8px rgba(120, 60, 40, .26),
+        inset 0 0 0 1.5px rgba(168, 35, 31, .62),
+        inset 0 0 0 3.5px rgba(255, 250, 240, .95),
+        inset 0 -3px 6px rgba(150, 100, 56, .34);
     }
     .arena-piece-black {
-      background: radial-gradient(circle at 34% 28%, #fdfaf3 0%, #efe3cb 45%, #dcc9a6 78%, #c6ae86 100%);
-      color: #1f2937;
+      /* Cool cast, charcoal ring: the mirror of the above, same material. */
+      background:
+        radial-gradient(circle at 34% 26%, #fbfaf6 0%, #ece7dc 40%, #d9d2c4 72%, #c2baa9 100%);
+      color: #23262a;
       box-shadow:
-        0 2px 4px rgba(60, 36, 10, .5),
-        inset 0 0 0 2px rgba(31, 41, 55, .55),
-        inset 0 0 0 4px rgba(253, 250, 243, .9),
-        inset 0 -2px 4px rgba(120, 78, 34, .35);
+        0 1px 1px rgba(60, 56, 48, .34),
+        0 3px 8px rgba(60, 56, 48, .26),
+        inset 0 0 0 1.5px rgba(35, 38, 42, .62),
+        inset 0 0 0 3.5px rgba(255, 254, 250, .95),
+        inset 0 -3px 6px rgba(110, 104, 92, .32);
     }
     .arena-piece-glyph {
       font-size: calc(var(--sq) * 0.54);
       font-weight: 700; line-height: 1;
-      text-shadow: 0 1px 0 rgba(255,255,255,.55);
+      text-shadow: 0 1px 0 rgba(255, 253, 246, .9);
       font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
     }
-    .arena-piece-hover { transform: translateY(-1px) scale(1.06); }
+    .arena-piece-hover { transform: translateY(-1px) scale(1.05); }
+    /* A king in check breathes a cinnabar halo. It is the one piece that must be
+       findable at a glance, and no colour on the board competes with it. */
+    .arena-piece-check {
+      animation: arena-check 1.5s ease-in-out infinite;
+    }
+    @keyframes arena-check {
+      0%, 100% {
+        box-shadow:
+          0 1px 1px rgba(88, 62, 28, .3),
+          0 0 0 2px rgba(176, 52, 44, .8),
+          0 0 12px 2px rgba(176, 52, 44, .5);
+      }
+      50% {
+        box-shadow:
+          0 1px 1px rgba(88, 62, 28, .3),
+          0 0 0 4px rgba(176, 52, 44, .95),
+          0 0 26px 6px rgba(176, 52, 44, .7);
+      }
+    }
 
     /* ---- move effects ---- */
     .arena-fx-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
@@ -1704,8 +1846,16 @@ window.__ModuleLoader__.load({
       animation: arena-land 420ms ease-out forwards;
     }
     @keyframes arena-land {
-      0% { box-shadow: inset 0 0 0 3px rgba(34,197,94,.9); background: rgba(34,197,94,.28); }
-      100% { box-shadow: inset 0 0 0 3px rgba(34,197,94,0); background: rgba(34,197,94,0); }
+      0% {
+        border-radius: 999px;
+        box-shadow: inset 0 0 0 2px rgba(176,52,44,.85), 0 0 14px rgba(176,52,44,.45);
+        background: rgba(176,52,44,.20);
+      }
+      100% {
+        border-radius: 999px;
+        box-shadow: inset 0 0 0 2px rgba(176,52,44,0), 0 0 14px rgba(176,52,44,0);
+        background: rgba(176,52,44,0);
+      }
     }
     .arena-fx-capture {
       position: absolute; display: flex; align-items: center; justify-content: center;
@@ -1717,67 +1867,83 @@ window.__ModuleLoader__.load({
       font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
       opacity: .9;
     }
+    /* A captured piece scatters like ink: it swells, fades, and its ring blows
+       outward. Nothing else on the board uses this motion, so a capture is never
+       mistaken for a landing. */
     @keyframes arena-capture {
-      0% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(239,68,68,.6); }
-      40% { transform: scale(1.35); opacity: .75; box-shadow: 0 0 0 12px rgba(239,68,68,0); }
-      100% { transform: scale(.4); opacity: 0; }
+      0% { transform: scale(1) rotate(0deg); opacity: 1; box-shadow: 0 0 0 0 rgba(176,52,44,.55); }
+      35% { transform: scale(1.3) rotate(-6deg); opacity: .8; box-shadow: 0 0 0 10px rgba(176,52,44,.12); }
+      100% { transform: scale(.35) rotate(-16deg); opacity: 0; box-shadow: 0 0 0 18px rgba(176,52,44,0); }
     }
     .arena-board-animating .arena-piece { transition: transform 200ms ease; }
 
     /* ---- monitor cards ---- */
     .arena-card {
-      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
-      border-radius: var(--dsw-radius-sm, 8px);
-      background: var(--dsw-alias-bg-layer-1, rgba(255,255,255,.6));
-      padding: 8px 10px; display: flex; flex-direction: column; gap: 3px;
+      border: 1px solid var(--rule-soft);
+      border-radius: 8px;
+      background: linear-gradient(180deg, var(--paper-raise), rgba(255, 253, 248, .62));
+      padding: 9px 11px; display: flex; flex-direction: column; gap: 3px;
       position: relative; overflow: hidden;
+      transition: box-shadow 180ms ease, border-color 180ms ease, background 180ms ease;
+      box-shadow: 0 1px 2px rgba(88, 62, 28, .06);
     }
-    .arena-card-turn { border-color: var(--dsw-alias-brand-primary, #2563eb); }
+    /* The whole card of the side to move lifts and glows. A small badge alone was
+       easy to miss while watching two models play. */
+    .arena-card-turn {
+      border-color: rgba(176, 52, 44, .42);
+      background: linear-gradient(180deg, #fffaf2, rgba(253, 245, 234, .9));
+      box-shadow:
+        0 1px 2px rgba(88, 62, 28, .08),
+        0 0 0 1px rgba(176, 52, 44, .16),
+        0 6px 18px -6px rgba(176, 52, 44, .4);
+    }
     .arena-card-turn::before {
       content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
-      background: var(--dsw-alias-brand-primary, #2563eb);
+      background: linear-gradient(180deg, #c4453c, var(--cinnabar));
     }
     .arena-card-head { display: flex; align-items: center; gap: 6px; }
     .arena-dot { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 auto; }
-    .arena-dot-black { background: #1f2937; box-shadow: 0 0 0 2px rgba(31,41,55,.18); }
+    .arena-dot-black { background: #2b2b2b; box-shadow: 0 0 0 2px rgba(43,43,43,.16); }
     .arena-dot-idle { background: var(--dsw-alias-state-idle-primary, #9ca3af); }
     .arena-dot-thinking { background: var(--dsw-alias-state-warn-primary, #f59e0b); animation: arena-pulse 1.1s ease-in-out infinite; }
     .arena-dot-error { background: var(--dsw-alias-state-error-primary, #ef4444); }
     .arena-dot-moved { background: var(--dsw-alias-state-success-primary, #22c55e); }
     @keyframes arena-pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
-    .arena-player-name { font-weight: 600; font-size: 12px; }
-    .arena-meta { color: var(--dsw-alias-label-tertiary, #6b7280); font-size: 11px; word-break: break-all; }
+    .arena-player-name { font-weight: 600; font-size: 12.5px; color: var(--ink-strong); letter-spacing: .01em; }
+    .arena-meta { color: var(--ink-soft); font-size: 11px; word-break: break-all; }
     .arena-badge {
-      display: inline-block; padding: 0 5px; border-radius: var(--dsw-radius-xs, 4px);
-      background: var(--dsw-alias-card-fill, rgba(0,0,0,.05));
-      color: var(--dsw-alias-label-secondary, #374151); font-size: 10px;
+      display: inline-block; padding: 1px 6px; border-radius: 4px;
+      background: rgba(150, 120, 70, .10);
+      color: var(--ink-body); font-size: 10px; letter-spacing: .04em;
     }
-    .arena-badge-turn { background: var(--dsw-alias-brand-primary, #2563eb); color: #fff; }
+    .arena-badge-turn { background: var(--cinnabar); color: #fff8f2; }
     .arena-link {
       background: none; border: none; padding: 0; cursor: pointer; text-align: left;
-      color: var(--dsw-alias-link, #2563eb); font-size: 11px; font-family: inherit;
+      color: var(--cinnabar); font-size: 11px; font-family: inherit;
     }
     .arena-link:hover { text-decoration: underline; }
 
     /* ---- result banner ---- */
     .arena-result {
       display: flex; align-items: center; gap: 10px;
-      padding: 10px 12px; border-radius: var(--dsw-radius-sm, 8px);
-      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
-      background: linear-gradient(135deg, rgba(37,99,235,.10), rgba(37,99,235,.02));
+      padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--rule-soft);
+      background: linear-gradient(135deg, rgba(176, 52, 44, .07), rgba(176, 52, 44, .015));
     }
-    .arena-result-red { background: linear-gradient(135deg, rgba(192,57,43,.16), rgba(192,57,43,.03)); border-color: rgba(192,57,43,.35); }
-    .arena-result-black { background: linear-gradient(135deg, rgba(31,41,55,.16), rgba(31,41,55,.03)); border-color: rgba(31,41,55,.35); }
-    .arena-result-draw { background: linear-gradient(135deg, rgba(107,114,128,.16), rgba(107,114,128,.03)); }
+    .arena-result-red { background: linear-gradient(135deg, rgba(176, 52, 44, .16), rgba(176, 52, 44, .03)); border-color: rgba(176, 52, 44, .38); }
+    .arena-result-black { background: linear-gradient(135deg, rgba(43, 43, 43, .13), rgba(43, 43, 43, .025)); border-color: rgba(43, 43, 43, .32); }
+    .arena-result-draw { background: linear-gradient(135deg, rgba(150, 120, 70, .13), rgba(150, 120, 70, .025)); }
     .arena-result-trophy { font-size: 22px; line-height: 1; }
-    .arena-result-title { font-size: 15px; font-weight: 700; }
-    .arena-result-reason { font-size: 11px; color: var(--dsw-alias-label-tertiary, #6b7280); }
+    .arena-result-title { font-size: 15px; font-weight: 700; color: var(--ink-strong); letter-spacing: .02em; }
+    .arena-result-reason { font-size: 11px; color: var(--ink-soft); }
 
     .arena-status {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 7px 10px; border-radius: var(--dsw-radius-sm, 8px);
-      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04));
-      font-size: 12px;
+      padding: 7px 10px; border-radius: 8px;
+      background: rgba(150, 120, 70, .09);
+      border: 1px solid var(--rule-soft);
+      color: var(--ink-body);
+      font-size: 12px; letter-spacing: .02em;
     }
     /* The same information is rendered twice: once as a wide strip above the
        board and once inline at the top of the side column. Immersive fullscreen
@@ -1790,55 +1956,85 @@ window.__ModuleLoader__.load({
     /* ---- move list ---- */
     .arena-history { display: flex; flex-wrap: wrap; gap: 4px; max-height: 96px; overflow: auto; }
     .arena-move {
-      cursor: pointer; transition: background 120ms ease;
+      cursor: pointer; transition: background 120ms ease, color 120ms ease;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px;
-      padding: 2px 5px; border-radius: var(--dsw-radius-xs, 4px);
-      background: var(--dsw-alias-card-fill, rgba(0,0,0,.05));
-      color: var(--dsw-alias-label-secondary, #374151);
+      padding: 2px 5px; border-radius: 4px;
+      background: rgba(150, 120, 70, .09);
+      color: var(--ink-body);
       display: inline-flex; gap: 3px; align-items: center;
     }
-    .arena-move-black { background: var(--dsw-alias-bg-layer-3, rgba(0,0,0,.09)); }
-    .arena-move-capture { box-shadow: inset 0 0 0 1px rgba(239,68,68,.45); }
-    .arena-move-idx { opacity: .5; }
-    .arena-move:hover { background: var(--dsw-alias-brand-primary, #2563eb); color: #fff; }
-    .arena-move-preview { box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary, #2563eb); }
+    /* Red and black alternate down a real score sheet, so the two sides are told
+       apart by tint rather than by a second row of furniture. */
+    .arena-move-black { background: rgba(43, 43, 43, .07); color: #3a342c; }
+    .arena-move-capture { box-shadow: inset 0 0 0 1px rgba(176, 52, 44, .45); }
+    .arena-move-idx { opacity: .45; }
+    .arena-move:hover { background: var(--cinnabar); color: #fff8f2; }
+    .arena-move-preview { box-shadow: inset 0 0 0 1px var(--cinnabar); }
+    /* The newest move is a printed seal, not just a hovered one. */
+    .arena-move-latest {
+      background: var(--cinnabar); color: #fff8f2; font-weight: 600;
+      box-shadow: 0 1px 4px rgba(176, 52, 44, .35);
+    }
 
     .arena-btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-      padding: 6px 12px; border-radius: var(--dsw-radius-sm, 8px);
-      border: 1px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
-      background: var(--dsw-alias-bg-layer-1, #fff);
-      color: var(--dsw-alias-label-primary, #111); cursor: pointer;
-      font-size: 12px; font-family: inherit;
+      padding: 6px 13px; border-radius: 7px;
+      border: 1px solid var(--rule);
+      background: linear-gradient(180deg, var(--paper-raise), rgba(247, 241, 228, .9));
+      color: var(--ink-body); cursor: pointer;
+      font-size: 12px; font-family: inherit; letter-spacing: .02em;
+      transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+      box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 1px 2px rgba(88, 62, 28, .07);
     }
-    .arena-btn:hover { background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.06)); }
+    .arena-btn:hover {
+      background: linear-gradient(180deg, #fffdf8, #f3ebda);
+      border-color: rgba(150, 120, 70, .38);
+      color: var(--ink-strong);
+    }
+    .arena-btn:active { box-shadow: inset 0 1px 3px rgba(88, 62, 28, .16); }
     .arena-btn:disabled { opacity: .5; cursor: not-allowed; }
+    /* 朱砂印: the one filled control on the sheet. */
     .arena-btn-primary {
-      background: var(--dsw-alias-button-primary-fill, #2563eb);
-      border-color: transparent; color: var(--dsw-alias-label-on-color, #fff);
+      background: linear-gradient(180deg, #bd3f36, var(--cinnabar) 62%, #9c2c25);
+      border-color: #8f2820;
+      color: #fff8f2; font-weight: 600;
+      box-shadow:
+        0 1px 0 rgba(255, 220, 210, .35) inset,
+        0 2px 5px rgba(140, 36, 28, .32);
     }
-    .arena-btn-primary:hover { background: var(--dsw-alias-button-primary-hover, #1d4ed8); }
+    .arena-btn-primary:hover {
+      background: linear-gradient(180deg, #c94a40, #b93c33 62%, #a53028);
+      border-color: #8f2820;
+      color: #fff8f2;
+    }
     .arena-btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
 
     .arena-field { display: flex; flex-direction: column; gap: 4px; }
-    .arena-label { font-size: 11px; color: var(--dsw-alias-label-tertiary, #6b7280); }
+    .arena-label { font-size: 11px; color: var(--ink-soft); letter-spacing: .04em; }
     .arena-select, .arena-input {
-      width: 100%; padding: 5px 7px; font-size: 12px; font-family: inherit;
-      border-radius: var(--dsw-radius-xs, 4px);
-      border: 1px solid var(--dsw-alias-border-l3, rgba(0,0,0,.14));
-      background: var(--dsw-alias-bg-layer-1, #fff);
-      color: var(--dsw-alias-label-primary, #111);
+      width: 100%; padding: 6px 8px; font-size: 12px; font-family: inherit;
+      border-radius: 6px;
+      border: 1px solid var(--rule);
+      background: var(--paper-raise);
+      color: var(--ink-strong);
+      box-shadow: inset 0 1px 2px rgba(88, 62, 28, .06);
     }
-    .arena-tabs { display: flex; gap: 4px; }
+    .arena-select:focus-visible, .arena-input:focus-visible {
+      outline: 2px solid rgba(176, 52, 44, .5); outline-offset: -1px;
+    }
+    .arena-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
     .arena-tab {
-      padding: 4px 10px; font-size: 11px; cursor: pointer; font-family: inherit;
-      border-radius: var(--dsw-radius-xs, 4px);
-      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
-      background: transparent; color: var(--dsw-alias-label-secondary, #374151);
+      padding: 4px 11px; font-size: 11px; cursor: pointer; font-family: inherit;
+      border-radius: 6px;
+      border: 1px solid var(--rule-soft);
+      background: rgba(255, 253, 248, .6); color: var(--ink-body);
+      transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
     }
+    .arena-tab:hover { background: rgba(150, 120, 70, .10); }
     .arena-tab-active {
-      background: var(--dsw-alias-brand-primary, #2563eb); color: var(--dsw-alias-label-on-color, #fff);
-      border-color: transparent;
+      background: linear-gradient(180deg, #bd3f36, var(--cinnabar) 62%, #9c2c25);
+      color: #fff8f2; font-weight: 600; border-color: #8f2820;
+      box-shadow: 0 1px 3px rgba(140, 36, 28, .28);
     }
     .arena-rows { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow: auto; }
     .arena-row {
@@ -1847,25 +2043,27 @@ window.__ModuleLoader__.load({
       border: 1px solid transparent; background: transparent; font-family: inherit; width: 100%;
       color: var(--dsw-alias-label-primary, #111);
     }
-    .arena-row:hover { background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.06)); }
-    .arena-row-active { border-color: var(--dsw-alias-border-selected, var(--dsw-alias-brand-primary, #2563eb)); }
+    .arena-row:hover { background: rgba(150, 120, 70, .09); }
+    .arena-row-active { border-color: rgba(176, 52, 44, .45); background: rgba(176, 52, 44, .05); }
 
     /* The collapsed pill is 30px tall and drags by its body. */
     /* Decorative expand hint inside the pill: it must inherit the pill's own
        grab cursor and never look like a separate control. */
 
     .arena-toast {
-      position: absolute; left: 50%; transform: translateX(-50%); top: 44px;
-      padding: 5px 11px; border-radius: var(--dsw-radius-sm, 8px);
-      background: var(--dsw-alias-state-error-primary, #ef4444);
-      color: var(--dsw-alias-label-on-color, #fff); font-size: 11px; pointer-events: none;
+      position: absolute; left: 50%; transform: translateX(-50%); top: 46px;
+      padding: 6px 12px; border-radius: 7px;
+      background: linear-gradient(180deg, #bd3f36, var(--cinnabar));
+      color: #fff8f2; font-size: 11px; pointer-events: none;
       max-width: 90%; z-index: 5;
+      box-shadow: 0 3px 10px rgba(140, 36, 28, .34);
     }
-    .arena-empty { color: var(--dsw-alias-label-tertiary, #6b7280); font-size: 12px; padding: 12px 0; text-align: center; }
-    .arena-err { color: var(--dsw-alias-state-error-primary, #ef4444); font-size: 11px; }
+    .arena-empty { color: var(--ink-soft); font-size: 12px; padding: 14px 0; text-align: center; }
+    .arena-err { color: var(--cinnabar); font-size: 11px; }
 
     @media (prefers-reduced-motion: reduce) {
-      .arena-piece, .arena-fx-land, .arena-fx-capture, .arena-dot-thinking { animation: none !important; transition: none !important; }
+      .arena-piece, .arena-fx-land, .arena-fx-capture, .arena-dot-thinking,
+      .arena-piece-check { animation: none !important; transition: none !important; }
     }
     `
 
@@ -1903,6 +2101,33 @@ window.__ModuleLoader__.load({
         if (index >= 0) return index
       }
       return 0
+    }
+
+    /**
+     * Material each side has taken, as small carved discs.
+     *
+     * `history[].captured` records the side of the piece that was removed, so the
+     * taker is the other side. Rendering it turns the move list into a score: two
+     * spectators can see who is ahead without replaying the game.
+     */
+    function CapturedTray({ view, side, t }) {
+      const taken = useMemo(() => {
+        const list = []
+        for (const entry of view.history ?? []) {
+          if (entry === null || entry.captured === null || entry.captured === undefined) continue
+          // The captured piece belonged to the side that did NOT move.
+          if (entry.side === side) continue
+          list.push(entry.captured)
+        }
+        return list
+      }, [view.history, side])
+      if (taken.length === 0) return null
+      return h('div', { className: 'arena-tray', title: t('captured') },
+        taken.map((piece, index) => h('span', {
+          key: `${piece.s}${piece.t}${index}`,
+          className: `arena-tray-piece arena-tray-${piece.s}`,
+          'aria-hidden': true,
+        }, GLYPHS[piece.t]?.[piece.s] ?? '?')))
     }
 
     /**
@@ -2183,6 +2408,7 @@ window.__ModuleLoader__.load({
             + (player.model.reasoningEffort === undefined || player.model.reasoningEffort === null
               ? ''
               : ` · ${t('effortLabel')} ${player.model.reasoningEffort}`)),
+        h(CapturedTray, { view, side: player.side, t }),
         player.sessionId === null || player.sessionId === undefined
           ? null
           : h('button', {
@@ -2215,7 +2441,8 @@ window.__ModuleLoader__.load({
               key: entry.seq,
               className: `arena-move${entry.side === 'black' ? ' arena-move-black' : ''}${
                 entry.captured ? ' arena-move-capture' : ''}${
-                previewSeq === entry.seq ? ' arena-move-preview' : ''}`,
+                previewSeq === entry.seq ? ' arena-move-preview' : ''}${
+                entry.seq === moves[moves.length - 1]?.seq ? ' arena-move-latest' : ''}`,
               title: `${entry.side === 'red' ? t('red') : t('black')} ${entry.text}${
                 entry.captured ? ` · ${t('captured')}` : ''}`,
               onMouseEnter: () => onPreview?.(entry.seq),
@@ -2314,6 +2541,10 @@ window.__ModuleLoader__.load({
               lastMove,
               animating: fx.key !== 0,
               fx,
+              // The server marks the side whose king is attacked; no client-side
+              // re-derivation can drift from the rules module. At most one side can
+              // be in check at a time.
+              checkSide: (view.players ?? []).find((player) => player.inCheck === true)?.side ?? null,
             }),
             h('div', { className: 'arena-meta arena-legend', style: { textAlign: 'center' } }, t('boardLegend'))),
           h('div', { className: 'arena-side' },

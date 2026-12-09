@@ -1,8 +1,8 @@
 {
   "name": "dsh-arena",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "private": true,
-  "description": "Agent Arena — an extensible board-game arena where every AI player is a persistent DeepSeek Harness session, with a selectable agent preset, configurable bilingual prompts and per-seat reasoning levels.",
+  "description": "Agent Arena — an extensible board-game arena where every AI player is a persistent DeepSeek Harness session. Rice-paper visual design, selectable agent preset, configurable bilingual prompts and per-seat reasoning levels.",
   "type": "module",
   "main": "index.js",
   "exports": {
