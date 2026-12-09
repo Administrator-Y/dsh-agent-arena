@@ -1,0 +1,3246 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-arena',
+  factory(require) {
+    // React comes from the shell's seed module table; nothing else is required,
+    // so this bundle needs no build step and cannot drift from client internals.
+    const React = require('react')
+    // react-dom provides the portal used to move the compact entry into the
+    // sidebar's account row, the same technique the reference plugin uses.
+    const ReactDOM = require('react-dom')
+    const h = React.createElement
+    const { useCallback, useEffect, useMemo, useRef, useState } = React
+    // Layout effects run before paint, which is what removes the visible jump
+    // when the panel is re-clamped on expand.
+    const useLayoutEffect = React.useLayoutEffect ?? React.useEffect
+
+    /* ------------------------------------------------------------------ */
+    /* constants                                                           */
+    /* ------------------------------------------------------------------ */
+
+    const NS = 'dsh-arena'
+    const ROUTES = {
+      state: 'dsh-arena/api/state',
+      models: 'dsh-arena/api/models',
+      workspaces: 'dsh-arena/api/workspaces',
+      create: 'dsh-arena/api/matches',
+      move: 'dsh-arena/api/move',
+      resign: 'dsh-arena/api/resign',
+      abort: 'dsh-arena/api/abort',
+      forget: 'dsh-arena/api/forget',
+      prompts: 'dsh-arena/api/prompts',
+      promptsReset: 'dsh-arena/api/prompts/reset',
+      promptsPreview: 'dsh-arena/api/prompts/preview',
+      agentPreset: 'dsh-arena/api/agent-preset',
+    }
+    /** Remembered workspace choice, so a repeat match does not reset to a guess. */
+    const WORKSPACE_KEY = 'dsh-arena.workspace.v1'
+    /** Panel footprint used for clamping; keep in sync with the CSS width. */
+    const PANEL_WIDTH = 800
+    const PANEL_MIN_HEIGHT = 260
+    /** Collapsed pill footprint, used for clamping and default placement. */
+    const PILL_WIDTH = 220
+    const PILL_HEIGHT = 34
+    const POLL_MS = 1500
+
+    const DICT = {
+      en: {
+        title: 'Agent Arena',
+        subtitle: 'AI vs AI and human vs AI board games',
+        newMatch: 'New match',
+        close: 'Close',
+        collapse: 'Collapse to icon',
+        expand: 'Expand',
+        fullscreen: 'Fullscreen',
+        exitFullscreen: 'Exit fullscreen',
+        red: 'Red',
+        black: 'Black',
+        you: 'You',
+        human: 'Human',
+        ai: 'AI session',
+        model: 'Model',
+        provider: 'Provider',
+        start: 'Start match',
+        cancel: 'Cancel',
+        thinking: 'thinking…',
+        waiting: 'waiting for the AI session',
+        yourTurn: 'your turn',
+        idle: 'idle',
+        error: 'error',
+        moved: 'moved',
+        turnIndicator: 'Turn',
+        moveHistory: 'Moves',
+        noMoves: 'No moves yet',
+        matchOver: 'Match over',
+        inProgress: 'In progress',
+        openSession: 'Open session',
+        noSession: 'No session',
+        abortMatch: 'Abort match',
+        removeMatch: 'Remove match',
+        resign: 'Resign',
+        vsAi: 'Human vs AI',
+        aiVsAi: 'AI vs AI',
+        humanVsHuman: 'Human vs Human',
+        chooseMode: 'Mode',
+        chooseRed: 'Red plays',
+        chooseBlack: 'Black plays',
+        waitingStart: 'Choose a mode and both models to start.',
+        noMatches: 'No matches yet. Create one to begin.',
+        loading: 'Loading…',
+        loadFailed: 'Could not reach the arena service',
+        illegalMove: 'Illegal move',
+        gameOver: 'Game over',
+        legalMoves: 'legal moves',
+        check: 'check',
+        boardAria: 'Game board',
+        winnerRed: 'Red wins',
+        winnerBlack: 'Black wins',
+        draw: 'Draw',
+        reasonCheckmate: 'checkmate',
+        reasonStalemate: 'stalemate',
+        reasonRepetition: 'threefold repetition',
+        reasonIdle: 'sixty-round rule',
+        reasonResign: 'resignation',
+        captured: 'Captured',
+        moveCount: 'move',
+        rejoined: 'Continue match',
+        historyTitle: 'Move list',
+        boardLegend: 'Red moves up',
+        lastMove: 'Last move',
+        replayHint: 'hover to review',
+        aborted: 'Aborted',
+        reasonRestart: 'interrupted by a restart',
+        reasonUnloaded: 'the arena unloaded',
+        reasonNoMove: 'the session ended its turn without a move',
+        reasonUser: 'aborted by you',
+        reasonUnspecified: 'the match was aborted',
+        dockOpen: 'Open the arena',
+        entryStyleTitle: 'Sidebar entry style',
+        entryStyleHint: 'Standard keeps the labelled button in the sidebar footer. Compact shows the board icon alone, even when the sidebar is wide. Applies immediately.',
+        entryStandard: 'Standard',
+        entryCompact: 'Compact',
+        promptTitle: 'Match prompts',
+        promptHint: 'The prompts an AI player receives. Chinese and English defaults ship with the plugin and can be edited.',
+        promptPresetZh: '中文',
+        promptPresetEn: 'English',
+        promptPresetCustom: 'Custom',
+        promptPersona: 'Persona',
+        promptPersonaNote: 'applies to new AI sessions only',
+        promptTurn: 'Per-turn prompt',
+        promptTurnNote: 'applies from the next move',
+        promptPlaceholders: 'Placeholders (click to insert into the per-turn prompt)',
+        promptFooter: 'Wording and protocol notes (always appended, not editable)',
+        promptFooterZh: '中文',
+        promptFooterEn: 'English',
+        promptPreview: 'Preview',
+        promptPreviewTitle: 'Exactly what the model receives',
+        promptSave: 'Save',
+        promptRestore: 'Restore Chinese default',
+        promptSaved: 'Saved. Applies from the next move.',
+        promptReset: 'Restored the Chinese default.',
+        promptMissingHint: 'Note: these placeholders are unused, so the model will not see them —',
+        effortLabel: 'Reasoning',
+        effortProviderDefault: 'Default',
+        presetTitle: 'Match preset',
+        presetHint: 'Which tools and prompt sections an AI session composes. Minimal carries no skill catalog and costs the least; Standard is complete but heavier. Applies to newly created matches.',
+        presetFollow: 'Follow default',
+        presetBroken: 'unavailable',
+        presetSaved: 'Saved. Applies to new matches.',
+        presetEmpty: 'This deployment offers no presets.',
+        presetReadFailed: 'Could not read the preset roster:',
+        presetNameStandard: 'Standard',
+        presetNameMinimal: 'Minimal',
+        presetNamePtc: 'PTC',
+        presetNameCordis: 'Cordis',
+        dockClose: 'Close the arena',
+        errNotStarted: 'This match has not started yet.',
+        errNotPending: 'This match is no longer pending.',
+        errFinished: 'This match is already over.',
+        errAborted: 'This match was aborted.',
+        errNotActive: 'This match is not running.',
+        errActive: 'Stop this match before removing it.',
+        errNotFound: 'That match no longer exists.',
+        errWrongTurn: 'It is not your turn.',
+        errNotHuman: 'That side is played by an AI session.',
+        errIllegalMove: 'That move is not legal.',
+        errBadMove: 'That is not a valid move.',
+        errBadSquare: 'That square does not exist.',
+        errBadRequest: 'The request is missing something.',
+        errUnknownGame: 'That game is not supported.',
+        errPlayerSessionFailed: 'Could not create the AI session.',
+        errGeneric: 'Something went wrong.',
+
+        workspaceLabel: 'Create the AI sessions in',
+        workspaceHint: 'Each AI player becomes a normal conversation in this workspace.',
+        noWorkspace: 'Create a workspace first: player sessions need one to appear in the sidebar.',
+      },
+      zh: {
+        title: '智能体竞技场',
+        subtitle: 'AI 对战 AI、人与 AI 对弈',
+        newMatch: '新对局',
+        close: '关闭',
+        collapse: '收起为小图标',
+        expand: '展开',
+        fullscreen: '全屏观战',
+        exitFullscreen: '退出全屏',
+        red: '红方',
+        black: '黑方',
+        you: '你',
+        human: '真人',
+        ai: 'AI 会话',
+        model: '模型',
+        provider: '服务商',
+        start: '开始对局',
+        cancel: '取消',
+        thinking: '思考中…',
+        waiting: '等待 AI 落子',
+        yourTurn: '轮到你走',
+        idle: '空闲',
+        error: '出错',
+        moved: '已落子',
+        turnIndicator: '行棋方',
+        moveHistory: '着法',
+        noMoves: '暂无着法',
+        matchOver: '对局结束',
+        inProgress: '进行中',
+        openSession: '打开会话',
+        noSession: '无会话',
+        abortMatch: '中止对局',
+        removeMatch: '移除对局',
+        resign: '认输',
+        vsAi: '人 vs AI',
+        aiVsAi: 'AI vs AI',
+        humanVsHuman: '人 vs 人',
+        chooseMode: '对局模式',
+        chooseRed: '红方',
+        chooseBlack: '黑方',
+        waitingStart: '请选择对局模式，并为双方各选一个模型。',
+        noMatches: '还没有对局，点击「新对局」开始。',
+        loading: '加载中…',
+        loadFailed: '无法连接竞技场服务',
+        illegalMove: '非法着法',
+        gameOver: '对局结束',
+        legalMoves: '合法着法',
+        check: '将军',
+        boardAria: '棋盘',
+        winnerRed: '红方胜',
+        winnerBlack: '黑方胜',
+        draw: '和棋',
+        reasonCheckmate: '将死',
+        reasonStalemate: '困毙',
+        reasonRepetition: '三次重复局面',
+        reasonIdle: '六十回合无吃子',
+        reasonResign: '认输',
+        captured: '吃子',
+        moveCount: '步',
+        rejoined: '继续对局',
+        historyTitle: '着法记录',
+        boardLegend: '红方在下，向上行棋',
+        lastMove: '最后一手',
+        replayHint: '悬停可回看',
+        aborted: '已中止',
+        reasonRestart: '因程序重启中断',
+        reasonUnloaded: '竞技场已卸载',
+        reasonNoMove: '会话结束回合但未落子',
+        reasonUser: '你已中止对局',
+        reasonUnspecified: '对局已中止',
+        dockOpen: '打开智能体竞技场',
+        entryStyleTitle: '侧栏入口样式',
+        entryStyleHint: '「标准」在侧栏底部显示带文字的按钮；「简洁」只显示棋盘图标（侧栏较宽时也只显示图标）。切换后立即生效。',
+        entryStandard: '标准',
+        entryCompact: '简洁',
+        promptTitle: '对局提示词',
+        promptHint: '自定义 AI 选手收到的提示词。集成了中英文默认模板，可在此基础上修改。',
+        promptPresetZh: '中文',
+        promptPresetEn: 'English',
+        promptPresetCustom: '自定义',
+        promptPersona: '人格提示',
+        promptPersonaNote: '只对新建立的 AI 会话生效',
+        promptTurn: '每回合提示',
+        promptTurnNote: '下一步立即生效',
+        promptPlaceholders: '可用占位符（点击插入到每回合提示）',
+        promptFooter: '用语与协议说明（自动追加，不可编辑）',
+        promptFooterZh: '中文',
+        promptFooterEn: 'English',
+        promptPreview: '预览效果',
+        promptPreviewTitle: 'AI 实际收到的内容',
+        promptSave: '保存',
+        promptRestore: '恢复中文默认',
+        promptSaved: '已保存，下一步生效。',
+        promptReset: '已恢复中文默认。',
+        promptMissingHint: '提示：模板未使用以下占位符，AI 可能看不到这些信息——',
+        effortLabel: '推理等级',
+        effortProviderDefault: '默认',
+        presetTitle: '对局预设',
+        presetHint: '决定 AI 会话加载哪些工具与提示。极简不含技能库，最省 token；标准功能完整但开销更大。仅影响新建立的对局。',
+        presetFollow: '跟随默认',
+        presetBroken: '不可用',
+        presetSaved: '已保存，新对局生效。',
+        presetEmpty: '此部署没有提供可选预设。',
+        presetReadFailed: '无法读取预设列表：',
+        presetNameStandard: '标准模式',
+        presetNameMinimal: '极简模式',
+        presetNamePtc: 'PTC 模式',
+        presetNameCordis: '创造模式',
+        dockClose: '收起智能体竞技场',
+        errNotStarted: '对局尚未开始。',
+        errNotPending: '该对局已不在等待状态。',
+        errFinished: '该对局已结束。',
+        errAborted: '该对局已中止。',
+        errNotActive: '该对局当前没有进行。',
+        errActive: '请先中止该对局，再移除它。',
+        errNotFound: '该对局已不存在。',
+        errWrongTurn: '现在不是你的回合。',
+        errNotHuman: '该方由 AI 会话执子。',
+        errIllegalMove: '这一步不合规则。',
+        errBadMove: '这不是一个有效的着法。',
+        errBadSquare: '该坐标不存在。',
+        errBadRequest: '请求缺少必要信息。',
+        errUnknownGame: '暂不支持该棋种。',
+        errPlayerSessionFailed: '无法创建 AI 会话。',
+        errGeneric: '出错了。',
+
+        workspaceLabel: 'AI 会话建立在此工作区',
+        workspaceHint: '每个 AI 选手都会成为该工作区里的一个普通会话。',
+        noWorkspace: '请先创建一个工作区：选手会话需要有工作区才会出现在侧边栏。',
+      },
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* helpers                                                             */
+    /* ------------------------------------------------------------------ */
+
+    /** Resolve an arena API path against the page's own base. */
+    function apiUrl(path) {
+      const base = (typeof document !== 'undefined' && document.baseURI) || undefined
+      try {
+        return new URL(path, base).href
+      } catch {
+        return path
+      }
+    }
+
+    /**
+     * Localize one server error.
+     *
+     * The API returns a stable `code` plus an English developer `message`.
+     * Known codes become the user's language; an unknown code falls back to the
+     * message so a failure is never hidden.
+     */
+    function errorTextOf(error, t) {
+      const code = typeof error?.code === 'string' ? error.code : ''
+      const key = {
+        'not-started': 'errNotStarted',
+        'not-pending': 'errNotPending',
+        finished: 'errFinished',
+        aborted: 'errAborted',
+        'not-active': 'errNotActive',
+        active: 'errActive',
+        'not-found': 'errNotFound',
+        'unknown-game': 'errUnknownGame',
+        'wrong-turn': 'errWrongTurn',
+        'not-human': 'errNotHuman',
+        'illegal-move': 'errIllegalMove',
+        'bad-move': 'errBadMove',
+        'bad-square': 'errBadSquare',
+        'bad-request': 'errBadRequest',
+
+        'player-session-failed': 'errPlayerSessionFailed',
+      }[code]
+      if (key !== undefined) return t(key)
+      if (typeof error?.message === 'string' && error.message !== '') return error.message
+      return t('errGeneric')
+    }
+
+    /** Perform one arena API call, returning the parsed payload. */
+    async function api(path, { method = 'GET', body } = {}, t) {
+      const response = await fetch(apiUrl(path), {
+        method,
+        credentials: 'same-origin',
+        headers: body === undefined ? {} : { 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      let payload
+      try {
+        payload = await response.json()
+      } catch {
+        throw new Error(`${path} returned ${response.status} without JSON`)
+      }
+      if (!response.ok || payload?.ok === false) {
+        // Attach the code so the caller can localize it.
+        const failure = new Error(
+          t === undefined ? (payload?.error?.message ?? `HTTP ${response.status}`) : errorTextOf(payload?.error, t),
+        )
+        failure.code = payload?.error?.code
+        throw failure
+      }
+      return payload
+    }
+
+    /**
+     * The arena is a side activity, not a startup surface: every page load
+     * begins closed and at its default geometry. Nothing about the window is
+     * persisted, so opening DSH never opens a board the user did not ask for.
+     */
+    /** Read the remembered workspace id, or null. */
+    function readRememberedWorkspace() {
+      try {
+        const raw = window.localStorage.getItem(WORKSPACE_KEY)
+        return typeof raw === 'string' && raw !== '' ? raw : null
+      } catch {
+        return null
+      }
+    }
+
+    /** Persist the chosen workspace id; failures are non-fatal. */
+    function rememberWorkspace(workspaceId) {
+      try {
+        if (typeof workspaceId === 'string' && workspaceId !== '') {
+          window.localStorage.setItem(WORKSPACE_KEY, workspaceId)
+        }
+      } catch {
+        // A window that cannot remember is still usable.
+      }
+    }
+
+    /** Clamp a proposed position into the viewport. */
+    /**
+     * Clamp a proposed position into the viewport.
+     *
+     * The panel's own size is part of the constraint: a panel taller than the
+     * viewport can only be pinned to the top, because the alternative is
+     * pushing its title bar — the only way to move it — above the visible area.
+     * When the panel is taller than the viewport, `y` is pinned to the margin so
+     * the drag handle always stays reachable.
+     */
+    /**
+     * Height of the host's native caption row, which on Windows is an OS-level
+     * drag region: anything under it receives no pointer events at all.
+     * @returns the reserved top inset in CSS pixels.
+     */
+    function captionInset() {
+      const root = typeof document === 'undefined' ? undefined : document.documentElement
+      if (root === undefined || root === null) return 0
+      try {
+        const raw = getComputedStyle(root).getPropertyValue('--dsh-windows-titlebar-height')
+        const parsed = Number.parseFloat(raw)
+        if (Number.isFinite(parsed) && parsed > 0) return parsed
+      } catch {
+        // Fall through to the attribute probe.
+      }
+      // The Windows frame reserves a caption row; other platforms do not.
+      try {
+        return root.hasAttribute?.('data-windows-titlebar') === true ? 40 : 0
+      } catch {
+        return 0
+      }
+    }
+
+    function clampPosition(x, y, width, height) {
+      const margin = 8
+      const viewportW = window.innerWidth
+      const viewportH = window.innerHeight
+      // Never begin inside the caption row: the panel's own title bar would be
+      // unclickable and undraggable there.
+      const topBound = margin + captionInset()
+      const maxX = Math.max(margin, viewportW - width - margin)
+      // A panel that does not fit vertically cannot be slid: pin its top just
+      // below the caption row.
+      const maxY = viewportH - height - margin < topBound
+        ? topBound
+        : Math.max(topBound, viewportH - height - margin)
+      return {
+        x: Math.min(Math.max(margin, x), maxX),
+        y: Math.min(Math.max(topBound, y), maxY),
+      }
+    }
+
+    /**
+     * Keep a panel reachable after its content changes size.
+     *
+     * A taller panel with an unchanged top can overflow the bottom of the
+     * viewport, and a stored position from a previous layout can leave it
+     * entirely off-screen. Both are repaired by re-clamping against the current
+     * measured size whenever that size is known.
+     */
+    function reclampIntoView(node, position, setPosition) {
+      if (node === null || node === undefined) return
+      const rect = node.getBoundingClientRect()
+      if (rect.width === 0 && rect.height === 0) return
+      const next = clampPosition(position.x, position.y, rect.width, rect.height)
+      if (next.x !== position.x || next.y !== position.y) setPosition(next)
+    }
+
+    /** Default position: bottom-right, clear of the composer. */
+    function defaultPosition(width) {
+      return clampPosition(window.innerWidth - width - 28, window.innerHeight * 0.16, width, PANEL_MIN_HEIGHT)
+    }
+
+    /**
+     * Default spot for the collapsed pill and the closed-window launcher.
+     *
+     * Both states must share one location: the user needs a single place to
+     * look for the arena after closing or minimising it.
+     */
+    function defaultPillPosition() {
+      return clampPosition(window.innerWidth - PILL_WIDTH - 20, window.innerHeight - PILL_HEIGHT - 92, PILL_WIDTH, PILL_HEIGHT)
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* dragging                                                            */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Shared pointer drag for the panel and the collapsed pill.
+     *
+     * A drag only starts after the pointer moves a few pixels, so a plain click
+     * on the pill still expands it instead of being swallowed by a 0px drag.
+     */
+    const DRAG_THRESHOLD = 3
+
+    /** Begin tracking a drag on `el`. */
+    function beginDrag(event, ref, el) {
+      if (event.button !== 0) return
+      if (onControl(event.target)) return
+      const node = el.current
+      if (node === null || node === undefined) return
+      const rect = node.getBoundingClientRect()
+      ref.current = {
+        pointerId: event.pointerId,
+        offsetX: event.clientX - rect.left,
+        offsetY: event.clientY - rect.top,
+        startX: event.clientX,
+        startY: event.clientY,
+        moved: false,
+        width: rect.width,
+        height: rect.height,
+      }
+      try {
+        event.currentTarget.setPointerCapture?.(event.pointerId)
+      } catch {
+        // Pointer capture is a nicety, not a requirement.
+      }
+    }
+
+    /** Update the position while a drag is active. */
+    function moveDrag(event, ref, el, setPosition) {
+      const drag = ref.current
+      if (drag === null || drag.pointerId !== event.pointerId) return
+      const dx = event.clientX - drag.startX
+      const dy = event.clientY - drag.startY
+      if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+      drag.moved = true
+      setPosition(clampPosition(
+        event.clientX - drag.offsetX,
+        event.clientY - drag.offsetY,
+        drag.width,
+        drag.height,
+      ))
+      event.preventDefault()
+    }
+
+    /** End a drag for any pointer id that this element started, and report it. */
+    function endDragWith(event, ref, done) {
+      const drag = ref.current
+      // Only the pointer that began the drag may end it; a second pointer is
+      // ignored rather than clearing someone else's gesture.
+      if (drag === null || drag.pointerId !== event.pointerId) return
+      ref.current = null
+      try {
+        event.currentTarget.releasePointerCapture?.(event.pointerId)
+      } catch {
+        // Already released.
+      }
+      done(drag.moved)
+    }
+
+    /**
+     * Whether this pointer event landed on a control rather than empty chrome.
+     *
+     * Clicking a control must never start a drag: pointer capture on the bar
+     * would swallow the click and leave the button unresponsive.
+     */
+    /**
+     * Whether this pointer event landed on a control rather than chrome we drag.
+     *
+     * Clicking a real control must never start a drag: pointer capture on the
+     * bar would swallow the click and leave the button unresponsive. The
+     * predicate deliberately does NOT match `[role="button"]` — the collapsed
+     * pill carries that role while being the very surface meant to be dragged,
+     * and excluding it made the pill both undraggable and unclickable.
+     */
+    function onControl(target) {
+      return target?.closest?.('button, a, input, select, textarea') != null
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* board rendering                                                     */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Open/closed switch shared by the sidebar entry and the overlay.
+     *
+     * The sidebar entry and the floating window are separate slot trees with no
+     * shared React context, so this tiny store is their seam. It is deliberately
+     * not persisted: a page load always starts closed.
+     */
+    const ENTRY_STYLE_KEY = 'dsh-arena.sidebar-entry.v1'
+    /** Entry styles: a labelled row, or the icon alone. */
+    const ENTRY_STYLE = { standard: 'standard', compact: 'compact' }
+
+    /**
+     * Read the remembered sidebar entry style.
+     * A failure to read storage must not break the button, so it falls back.
+     */
+    function readEntryStyle() {
+      try {
+        const raw = window.localStorage.getItem(ENTRY_STYLE_KEY)
+        return raw === ENTRY_STYLE.compact ? ENTRY_STYLE.compact : ENTRY_STYLE.standard
+      } catch {
+        return ENTRY_STYLE.standard
+      }
+    }
+
+    function writeEntryStyle(style) {
+      try {
+        window.localStorage.setItem(ENTRY_STYLE_KEY, style)
+      } catch {
+        // A button that cannot remember its style is still usable.
+      }
+    }
+
+    /**
+     * Shared state for the sidebar entry and the overlay.
+     *
+     * The sidebar row and the floating window are separate slot trees with no
+     * shared React context, so this small store is their seam. Visibility is not
+     * persisted (a page load always starts closed); the entry STYLE is, because
+     * it is a user preference rather than transient window state.
+     */
+    const ARENA_STORE = (() => {
+      let open = false
+      let entryStyle = readEntryStyle()
+      const listeners = new Set()
+      const emit = () => { for (const listener of [...listeners]) listener() }
+      return {
+        get: () => open,
+        set(next) {
+          const value = next === true
+          if (value === open) return
+          open = value
+          emit()
+        },
+        toggle() { this.set(!open) },
+        getEntryStyle: () => entryStyle,
+        setEntryStyle(next) {
+          const value = next === ENTRY_STYLE.compact ? ENTRY_STYLE.compact : ENTRY_STYLE.standard
+          if (value === entryStyle) return
+          entryStyle = value
+          writeEntryStyle(value)
+          emit()
+        },
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+      }
+    })()
+
+    /** Board geometry. Chinese chess is 9 files (a-i) by 10 ranks (0-9). */
+    const FILES = 9
+    const RANKS = 10
+
+    const GLYPHS = {
+      K: { red: '帅', black: '将' },
+      A: { red: '仕', black: '士' },
+      E: { red: '相', black: '象' },
+      H: { red: '马', black: '马' },
+      R: { red: '车', black: '车' },
+      C: { red: '炮', black: '炮' },
+      P: { red: '兵', black: '卒' },
+    }
+
+    /** Square label for a board coordinate. */
+    function squareName(x, y) {
+      return `${String.fromCharCode(97 + x)}${y}`
+    }
+
+    /** Board coordinates from a square label, or null for a malformed one. */
+    function squareCoords(name) {
+      if (typeof name !== 'string' || !/^[a-i][0-9]$/.test(name)) return null
+      return { x: name.charCodeAt(0) - 97, y: Number(name[1]) }
+    }
+
+    /**
+     * The interactive board.
+     *
+     * Rendered as a real Xiangqi board: a wooden surface, the nine-file grid,
+     * the river, and the palace diagonals. Pieces are drawn as round counters
+     * with a rim, and moves animate by transitioning the piece's position.
+     *
+     * `board` is a 90-slot array of `{s, t}` or null, indexed `y * 9 + x` with
+     * y 0 at Red's back rank.
+     */
+    function Board({ board, legalMoves, interactive, selected, onSelect, label, lastMove, animating, fx }) {
+      const [hover, setHover] = useState(null)
+
+      const legalTargets = useMemo(() => {
+        if (selected === null || !Array.isArray(legalMoves)) return new Set()
+        const targets = new Set()
+        for (const move of legalMoves) {
+          if (typeof move === 'string' && move.startsWith(selected)) targets.add(move.slice(2))
+        }
+        return targets
+      }, [legalMoves, selected])
+
+      const originTargets = useMemo(() => {
+        if (!Array.isArray(legalMoves)) return new Set()
+        const origins = new Set()
+        for (const move of legalMoves) {
+          if (typeof move === 'string') origins.add(move.slice(0, 2))
+        }
+        return origins
+      }, [legalMoves])
+
+      const cells = []
+      for (let y = 9; y >= 0; y -= 1) {
+        for (let x = 0; x < 9; x += 1) {
+          const name = squareName(x, y)
+          const piece = Array.isArray(board) ? board[y * 9 + x] : null
+          const isSelected = selected === name
+          const isTarget = legalTargets.has(name)
+          const selectable = interactive && (originTargets.has(name) || (selected !== null && isTarget))
+          const occupant = piece !== null && piece !== undefined ? piece : null
+          const glyph = occupant === null ? '' : (GLYPHS[occupant.t]?.[occupant.s] ?? '?')
+          cells.push(h('button', {
+            key: name,
+            type: 'button',
+            className: `arena-cell${isSelected ? ' arena-cell-selected' : ''}${isTarget ? ' arena-cell-target' : ''}`,
+            disabled: !selectable,
+            'aria-label': `${name}${occupant === null ? '' : ` ${occupant.s === 'red' ? '红' : '黑'}`}`,
+            'data-square': name,
+            onClick: () => {
+              if (!selectable) return
+              onSelect(name)
+            },
+            onMouseEnter: () => setHover(name),
+            onMouseLeave: () => setHover((current) => (current === name ? null : current)),
+          }, occupant === null ? null : h('span', {
+            className: `arena-piece arena-piece-${occupant.s}${hover === name ? ' arena-piece-hover' : ''}`,
+            'aria-hidden': true,
+          }, h('span', { className: 'arena-piece-glyph' }, glyph))))
+        }
+      }
+
+      const lastMoveMarks = lastMove === null || lastMove === undefined
+        ? null
+        : (() => {
+          const fromStyle = markStyle(lastMove.from)
+          const toStyle = markStyle(lastMove.to)
+          if (fromStyle === null || toStyle === null) return null
+          return h(React.Fragment, null,
+            h('div', { className: 'arena-mark arena-mark-from', style: fromStyle }),
+            h('div', { className: 'arena-mark arena-mark-to', style: toStyle }))
+        })()
+
+      const grid = h('div', { className: 'arena-grid', 'aria-hidden': true },
+        h('div', { className: 'arena-grid-inner' }),
+        h('div', { className: 'arena-river' }, h('span', null, '楚 河'), h('span', null, '汉 界')),
+        h('div', { className: 'arena-palace arena-palace-top' }),
+        h('div', { className: 'arena-palace arena-palace-bottom' }),
+        lastMoveMarks)
+
+      const surface = h('div', {
+        className: `arena-board${animating ? ' arena-board-animating' : ''}`,
+        role: 'grid',
+        'aria-label': label,
+        onContextMenu: (event) => event.preventDefault(),
+      }, grid, h('div', { className: 'arena-cells' }, cells))
+
+      const fxNode = h(BoardEffects, { fx })
+
+      return h('div', { className: 'arena-board-wrap' }, h('div', { className: 'arena-board-shell' }, surface, fxNode))
+    }
+
+    /**
+     * Absolute position for a square overlay inside the board.
+     *
+     * The board is 9 files (x) by 10 ranks (y), so the two axes have different
+     * cell sizes: `x * (100/9)` horizontally and `y * (100/10)` vertically.
+     * Using one cell size for both put the overlay about a third of a row off.
+     *
+     * Returns null for a missing square: history written before moves recorded
+     * their coordinates has only the notation text, and a board must render
+     * rather than throw because one entry lacks it.
+     */
+    function markStyle(squareText) {
+      const coords = squareCoords(squareText)
+      if (coords === null) return null
+      const { x, y } = coords
+      return {
+        left: `${x * (100 / FILES)}%`,
+        top: `${(RANKS - 1 - y) * (100 / RANKS)}%`,
+        width: `${100 / FILES}%`,
+        height: `${100 / RANKS}%`,
+      }
+    }
+
+    /**
+     * Capture and movement effects.
+     *
+     * Compares the previous board against the current one and plays one short
+     * burst per change: the piece that just landed pulses, and a captured
+     * piece leaves a fading burst on its square.
+     */
+    function useMoveEffects(board) {
+      const previous = useRef(null)
+      const [fx, setFx] = useState({ to: null, captures: [], key: 0 })
+
+      useEffect(() => {
+        const before = previous.current
+        previous.current = Array.isArray(board) ? board.slice() : null
+        if (before === null || !Array.isArray(board)) return
+        const captures = []
+        let landed = null
+        for (let index = 0; index < board.length; index += 1) {
+          const was = before[index] ?? null
+          const now = board[index] ?? null
+          if (now === null) continue
+          if (was !== null && was.s !== now.s) {
+            // A different side appeared where an enemy piece stood: a capture.
+            captures.push({
+              square: squareName(index % 9, Math.floor(index / 9)),
+              piece: was,
+            })
+            landed = squareName(index % 9, Math.floor(index / 9))
+          } else if (was === null) {
+            landed = squareName(index % 9, Math.floor(index / 9))
+          }
+        }
+        if (landed === null && captures.length === 0) return
+        setFx((current) => ({ to: landed, captures, key: current.key + 1 }))
+        const timer = setTimeout(() => setFx({ to: null, captures: [], key: 0 }), 520)
+        return () => clearTimeout(timer)
+      }, [board])
+
+      return fx
+    }
+
+    /** Overlay layer that renders the burst effects for one board. */
+    function BoardEffects({ fx }) {
+      if (fx.key === 0) return null
+      const parts = []
+      if (fx.to !== null) {
+        const style = markStyle(fx.to)
+        if (style !== null) {
+          parts.push(h('div', { key: `land-${fx.key}`, className: 'arena-fx-land', style }))
+        }
+      }
+      for (const capture of fx.captures) {
+        const style = markStyle(capture.square)
+        if (style === null) continue
+        parts.push(h('div', {
+          key: `cap-${fx.key}-${capture.square}`,
+          className: 'arena-fx-capture',
+          style,
+        }, h('span', { className: `arena-fx-glyph arena-piece-${capture.piece.s}` },
+          GLYPHS[capture.piece.t]?.[capture.piece.s] ?? '')))
+      }
+      if (parts.length === 0) return null
+      return h('div', { className: 'arena-fx-layer', 'aria-hidden': true }, parts)
+    }
+
+    /**
+     * Selection state for click-to-move.
+     * First click selects one of your pieces; a second click on a legal target
+     * plays the move, and a click on another own piece re-selects.
+     */
+    function useBoardSelection({ board, legalMoves, turn, mySides, onMove, onIllegal }) {
+      const [selected, setSelected] = useState(null)
+
+      useEffect(() => {
+        setSelected(null)
+      }, [turn, Array.isArray(legalMoves) ? legalMoves.length : 0])
+
+      const onSelect = useCallback((name) => {
+        if (selected === null) {
+          setSelected(name)
+          return
+        }
+        if (selected === name) {
+          setSelected(null)
+          return
+        }
+        const candidate = `${selected}${name}`
+        if (Array.isArray(legalMoves) && legalMoves.includes(candidate)) {
+          setSelected(null)
+          void onMove(selected, name)
+          return
+        }
+        const { x, y } = squareCoords(name)
+        const piece = Array.isArray(board) ? board[y * 9 + x] : null
+        if (piece !== null && piece !== undefined && mySides.includes(piece.s)) {
+          setSelected(name)
+          return
+        }
+        if (Array.isArray(legalMoves) && legalMoves.some((move) => move.startsWith(selected))) {
+          onIllegal?.(candidate)
+        }
+        setSelected(null)
+      }, [board, legalMoves, mySides, onIllegal, onMove, selected])
+
+      return { selected, onSelect }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* match helpers                                                       */
+    /* ------------------------------------------------------------------ */
+
+    const MODEL_FALLBACK = { provider: '', model: '' }
+
+    /** Flatten a ModelCatalog into selectable options. */
+    function modelOptions(catalog) {
+      if (catalog === null || catalog === undefined || !Array.isArray(catalog.groups)) return []
+      const options = []
+      for (const group of catalog.groups) {
+        for (const entry of group.models ?? []) {
+          options.push({
+            provider: group.id,
+            model: entry.id,
+            label: `${group.name ?? group.id} · ${entry.name ?? entry.id}`,
+            reasoning: entry.reasoning ?? null,
+          })
+        }
+      }
+      return options
+    }
+
+    /** Whether a snapshot's side belongs to a human this window controls. */
+    function humanSides(view) {
+      if (view === null || view === undefined) return []
+      return view.players.filter((player) => player.kind === 'human').map((player) => player.side)
+    }
+
+    /** One-line status for a participant. */
+    function describePlayer(player, view, t) {
+      if (player.kind === 'human') return t('human')
+      if (player.status === 'thinking') return t('thinking')
+      if (player.status === 'error') {
+        const why = statusTextOf(player.lastError, t)
+        return `${t('error')}${why === null ? '' : `: ${why}`}`
+      }
+      if (player.status === 'moved') return t('moved')
+      return t('idle')
+    }
+
+    /** Localized name for a terminal reason. */
+    function reasonText(reason, t) {
+      return {
+        checkmate: t('reasonCheckmate'),
+        stalemate: t('reasonStalemate'),
+        repetition: t('reasonRepetition'),
+        idle: t('reasonIdle'),
+        resign: t('reasonResign'),
+      }[reason] ?? reason
+    }
+
+    /**
+     * Localized text for a stored abort/error code.
+     *
+     * The platform writes stable codes (`restart`, `unloaded`, `user`,
+     * `no-move`). Matches persisted by earlier builds hold an English sentence
+     * instead, and those sentences were reworded more than once, so rather than
+     * enumerate every historical phrasing this recognizes the codes and treats
+     * anything else as an unspecified abort — a Chinese window must never show a
+     * stored English sentence. The raw value still reaches `trace.log`.
+     */
+    function statusTextOf(code, t) {
+      if (typeof code !== 'string' || code === '') return null
+      const known = {
+        restart: t('reasonRestart'),
+        unloaded: t('reasonUnloaded'),
+        'no-move': t('reasonNoMove'),
+        user: t('reasonUser'),
+      }[code]
+      if (known !== undefined) return known
+      // A short lowercase kebab token is a code we do not know yet: show it
+      // verbatim so a new code is visible rather than silently swallowed.
+      if (/^[a-z][a-z-]*$/.test(code)) return code
+      // Anything else is prose from an older build; never echo it into a
+      // localized window. The raw value stays in trace.log.
+      return t('reasonUnspecified')
+    }
+
+    /** Result headline, or the progress headline. */
+    function describeOutcome(view, t) {
+      if (view.status === 'finished' && view.result !== null) {
+        if (view.result.winner === 'draw') {
+          return `${t('draw')} · ${reasonText(view.result.reason, t)}`
+        }
+        const winner = view.result.winner === 'red' ? t('winnerRed') : t('winnerBlack')
+        return `${winner} · ${reasonText(view.result.reason, t)}`
+      }
+      if (view.status === 'aborted') {
+        const why = statusTextOf(view.lastError, t)
+        return `${t('matchOver')} · ${why ?? t('aborted')}`
+      }
+      if (view.status === 'pending') return t('inProgress')
+      if (view.turn === 'red') return `${t('turnIndicator')}：${t('red')}`
+      if (view.turn === 'black') return `${t('turnIndicator')}：${t('black')}`
+      return t('inProgress')
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* styles                                                              */
+    /* ------------------------------------------------------------------ */
+
+    // Component-local styles are rendered as an element so unmounting removes
+    // them. Every color comes from a host theme token.
+    const STYLE_ID = 'dsh-arena-style'
+    // A real board, not a wireframe: warm wood, incised grid lines, round
+    // counters with a beveled rim. Colors come from the host theme where a
+    // token fits, and from the board's own palette where the board is artwork
+    // (a chess board should not turn grey in dark mode).
+    const CSS = `
+    .arena-root { position: absolute; z-index: 30; pointer-events: none; }
+    .arena-panel {
+      position: relative;
+      display: flex; flex-direction: column;
+      /* The overlay layer is click-through so the conversation underneath stays
+         usable. Every interactive child must therefore re-enable pointer events;
+         without this the whole panel silently ignores the mouse. */
+      pointer-events: auto;
+      width: 800px; max-width: calc(100vw - 32px);
+      max-height: calc(100vh - 40px);
+      background: var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-layer-1, #fff));
+      backdrop-filter: var(--dsw-menu-backdrop-filter, none);
+      color: var(--dsw-alias-label-primary, #1a1a1a);
+      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
+      border-radius: var(--dsw-radius-lg, 16px);
+      box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv2, 0 8px 28px rgba(0,0,0,.16)));
+      overflow: hidden; font-size: 13px;
+    }
+    .arena-panel-fs {
+      /* DSH paints a native Windows caption row across the top of the frame and
+         marks it -webkit-app-region: drag. That is an OS-level drag area: it
+         swallows every pointer event before CSS sees it, so nothing placed
+         under it can be clicked or dragged. The panel therefore starts BELOW
+         it, using the same clearance token the host publishes. */
+      position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-width: none;
+      top: var(--dsh-frame-top-clearance, 0px);
+      height: auto; max-height: none;
+      z-index: 60; border-radius: 0; border: none;
+      /* One gutter token drives the immersive geometry below. */
+      --fs-gutter: 12px;
+    }
+    /* Immersive spectator mode.
+       The board is 9:10, so HEIGHT is its binding constraint on a wide window.
+       Every strip of vertical chrome therefore costs board size: the title bar
+       collapses to a grab strip, the status strip moves into the side column,
+       and the legend is hidden. The board then takes the full viewport height. */
+    /* The control bar must never be hidden: a spectator needs a visible way out.
+       It floats over the board's top edge instead of taking layout height, so it
+       costs no board size while staying reachable. */
+    /* The control bar stays visible and in flow, pinned to the very top-right.
+       It is placed over the side column, never over the board, so it costs no
+       board pixels while remaining an obvious way out. */
+    /* Fullscreen keeps the SAME toolbar as the window, only pinned to the frame's
+       top-right instead of occupying a row. Matching the window mode means the
+       controls never jump when the user toggles fullscreen. */
+    .arena-panel-fs .arena-drag {
+      position: absolute; top: 12px; right: 16px; left: auto;
+      min-height: 0; padding: 4px 6px; gap: 4px;
+      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
+      border-radius: var(--dsw-radius-md, 10px);
+      cursor: default; z-index: 20;
+      background: var(--dsw-alias-bg-overlay, rgba(255,255,255,.94));
+      box-shadow: var(--dsw-shadow-lv2, 0 4px 12px rgba(0,0,0,.14));
+    }
+    /* The title lives in the window chrome in fullscreen, so the floating bar
+       carries only the controls. */
+    .arena-panel-fs .arena-drag .arena-title,
+    .arena-panel-fs .arena-drag .arena-grow { display: none; }
+    /* In fullscreen the "New match" control is icon-only: the board owns the
+       click target, and a labelled button would compete with it. */
+    .arena-panel-fs .arena-bar-label { display: none; }
+    .arena-panel-fs .arena-bar-btn { min-width: 30px; height: 28px; padding: 0 6px; }
+    .arena-panel-fs .arena-bar-primary { padding-inline: 6px; }
+    /* Immersive geometry.
+       Everything is expressed against ONE height token so the board can never
+       overflow: the body's own padding is subtracted first, then the column
+       takes whatever is left. */
+    .arena-panel-fs .arena-body {
+      padding: var(--fs-gutter) 20px;
+      gap: 10px;
+      overflow: hidden;
+      min-height: 0;
+      /* ONE computed size drives the board. Deriving it through nested flex/grid
+         percentages kept collapsing to content size (the board rendered at 460px
+         with 43% of the viewport empty above it), so the height is written here
+         as arithmetic against the viewport and the known chrome. */
+      --fs-board-h: calc(
+        100vh - var(--dsh-frame-top-clearance, 0px)
+        - (var(--fs-gutter) * 2)   /* body padding */
+        - 10px                     /* body gap */
+        - 88px                     /* match list (capped) */
+        - 10px                     /* gap under the list */
+        - 60px                     /* result banner */
+        - 10px                     /* gap under the banner */
+      );
+    }
+    /* Grid, so the two columns cannot overlap; the tracks are sized from the
+       computed board width rather than from content. */
+    .arena-panel-fs .arena-main {
+      display: grid;
+      --fs-board-w: calc(var(--fs-board-h) * 0.9);
+      grid-template-columns: var(--fs-board-w) minmax(300px, 560px);
+      grid-template-rows: var(--fs-board-h);
+      column-gap: 24px;
+      justify-content: center;
+      align-content: start;
+      min-height: 0;
+      flex: 1 1 auto;
+    }
+    .arena-panel-fs .arena-board-col {
+      width: var(--fs-board-w);
+      height: var(--fs-board-h);
+      min-width: 0; min-height: 0;
+      display: flex; flex-direction: column;
+      overflow: hidden;
+      --sq: calc(var(--fs-board-h) / 10);
+    }
+    .arena-panel-fs .arena-board-shell {
+      width: var(--fs-board-w);
+      height: var(--fs-board-h);
+      flex: 0 0 auto;
+    }
+    .arena-panel-fs .arena-board { height: 100%; width: 100%; }
+    .arena-panel-fs .arena-board-wrap { height: 100%; min-height: 0; }
+    /* The side column fills its own track. */
+    .arena-panel-fs .arena-side {
+      width: 100%; height: var(--fs-board-h);
+      min-width: 0; min-height: 0;
+      align-self: start;
+      overflow: auto;
+      gap: 10px;
+      font-size: clamp(13px, 1.05vh + 8px, 18px);
+    }
+    .arena-panel-fs .arena-player-name { font-size: 1.15em; }
+    .arena-panel-fs .arena-meta { font-size: 0.92em; }
+    .arena-panel-fs .arena-status { font-size: 1em; padding: 9px 12px; }
+    .arena-panel-fs .arena-badge { font-size: 0.85em; padding: 1px 6px; }
+    .arena-panel-fs .arena-move { font-size: 0.85em; padding: 3px 7px; }
+    .arena-panel-fs .arena-btn { font-size: 1em; padding: 8px 14px; }
+    .arena-panel-fs .arena-row { padding: 8px 10px; }
+    .arena-panel-fs .arena-empty { font-size: 1em; }
+    .arena-panel-fs .arena-rows { font-size: 1em; max-height: 88px; }
+
+    /* Immersive mode hides the wide strip (height is precious) and shows the
+       same information at the top of the side column instead. */
+    .arena-panel-fs .arena-legend { display: none; }
+    .arena-panel-fs .arena-piece-glyph,
+    .arena-panel-fs .arena-fx-glyph { font-size: calc(var(--sq) * 0.54); }
+    /* One toolbar for both modes: a quiet title on the left, a compact group of
+       same-height controls on the right. Every control shares 26px height, 6px
+       radius and the same 12px type, so nothing in the row outranks anything
+       else by accident. Only "New match" is filled, because it is the one action
+       this window exists for. */
+    .arena-drag {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      /* 40px total: 26px controls plus 7px block padding. A taller bar competed
+         with the board for attention. */
+      min-height: 40px;
+      /* Horizontal insets live on the children so they cannot be lost. */
+      padding: 7px 0;
+      cursor: grab; user-select: none;
+      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.03));
+      border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.04));
+    }
+    .arena-title {
+      font-size: 14px; font-weight: 600;
+      color: var(--dsw-alias-label-secondary, #4b5563);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      min-width: 0;
+      /* Explicit start inset: the header must never look flush against the
+         rounded corner, even if the bar's own padding is overridden. */
+      padding-inline-start: 16px;
+    }
+    /* One group, pushed to the trailing edge by the bar's space-between. */
+    .arena-bar-group {
+      display: flex; align-items: center; gap: 4px;
+      flex: 0 0 auto;
+      margin-inline-end: 12px;
+    }
+    .arena-bar-btn {
+      box-sizing: border-box; height: 26px; min-width: 26px;
+      display: inline-flex; align-items: center; justify-content: center;
+      gap: 4px; padding: 0 8px; margin: 0;
+      border: 0; border-radius: var(--dsw-radius-xs, 6px);
+      background: transparent;
+      color: var(--dsw-alias-label-secondary, #4b5563);
+      font: inherit; font-size: 12px; line-height: 1;
+      cursor: pointer; white-space: nowrap;
+    }
+    .arena-bar-btn:hover {
+      background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.07));
+      color: var(--dsw-alias-label-primary, #111);
+    }
+    .arena-bar-btn:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px;
+    }
+    /* The primary action is a GHOST button, built exactly like its neighbours.
+       A white outlined box read as a foreign object in this row, and the plugin's
+       own emphasis colour (the filled black used by "开始对局") is far too heavy
+       for window chrome. Its label is what makes it discoverable; it is set in
+       primary text so it still leads the group. */
+    .arena-bar-primary {
+      background: transparent;
+      color: var(--dsw-alias-label-primary, #111);
+      font-weight: 500;
+      padding-inline: 6px;
+    }
+    .arena-bar-primary:hover {
+      background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.07));
+      color: var(--dsw-alias-label-primary, #111);
+    }
+    .arena-bar-primary .arena-bar-glyph {
+      color: var(--dsw-alias-label-secondary, #4b5563);
+      font-size: 14px;
+    }
+    .arena-bar-glyph {
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 13px; line-height: 1;
+    }
+    .arena-bar-label { display: inline-block; }
+
+    /* Shared layout helper: fills the remaining inline space in a flex row. The
+       result banner relies on it, so it is NOT header-specific. */
+    .arena-grow { flex: 1 1 auto; min-width: 0; }
+    .arena-drag:active { cursor: grabbing; }
+    .arena-drag-static { cursor: default; }
+    /* The control group is one block; the first control sits a little further
+       from the title so the two never read as a single run of text. */
+    .arena-sub { color: var(--dsw-alias-label-tertiary, #6b7280); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .arena-icon-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 26px; height: 26px; flex: 0 0 auto;
+      border: none; border-radius: var(--dsw-radius-xs, 4px);
+      background: transparent; color: var(--dsw-alias-label-secondary, #4b5563);
+      cursor: pointer; font-size: 14px; line-height: 1; padding: 0;
+    }
+    .arena-icon-btn:hover { background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.06)); color: var(--dsw-alias-label-primary, #111); }
+
+    .arena-body { padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow: auto; min-height: 0; flex: 1 1 auto; }
+
+    /* ---- layout: board beside the monitor, stacking when narrow ---- */
+    /* One explicit size drives the board and its glyphs. A percentage width on
+       a shrink-to-fit flex parent is circular and collapses the board, so the
+       size is declared once here and stepped down with the available width.
+
+       The panel is capped at (100vw - 32px), so these breakpoints track the
+       panel's own room rather than the raw viewport: at a 1000px viewport the
+       panel is about 968px wide, which still fits a 340px board beside the
+       monitor. */
+    .arena-main {
+      --arena-board-size: 440px;
+      display: flex; gap: 16px; align-items: flex-start;
+    }
+    .arena-board-col { flex: 0 0 auto; width: var(--arena-board-size); display: flex; flex-direction: column; gap: 8px; }
+    .arena-side { flex: 1 1 240px; min-width: 200px; display: flex; flex-direction: column; gap: 8px; }
+    /* Keep the monitor beside the board while there is room for both, then
+       stack. The board is the primary content, so it keeps its size longest. */
+    @media (max-width: 1180px) {
+      .arena-main { --arena-board-size: 390px; }
+    }
+    @media (max-width: 1020px) {
+      .arena-main { --arena-board-size: 340px; }
+    }
+    @media (max-width: 900px) {
+      .arena-main { flex-direction: column; align-items: stretch; }
+      .arena-board-col { --arena-board-size: min(440px, calc(100vw - 96px)); align-self: center; }
+    }
+
+    /* Fullscreen geometry is defined once, next to the other .arena-panel-fs
+       rules. A duplicate block used to live here and, being later in the sheet
+       with equal specificity, silently overrode the immersive layout: the board
+       overflowed and the control bar was pushed off-screen. Do not re-add one. */
+
+    /* ---- plugin page: sidebar entry style -------------------------------------
+       The plugin page provides its own section geometry, so this block only
+       styles what it contains. Mirrors the reference plugin's radiogroup. */
+    .arena-setting {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 16px; padding: 14px 0;
+      border-top: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.08));
+    }
+    .arena-setting-copy { min-width: 0; flex: 1 1 auto; }
+    .arena-setting-copy strong {
+      display: block; margin-bottom: 4px;
+      font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary, #1a1a1a);
+    }
+    .arena-setting-copy p {
+      margin: 0; font-size: 12px; line-height: 1.5;
+      color: var(--dsw-alias-label-secondary, #6b7280);
+    }
+    /* ---- plugin page: prompt editor ------------------------------------------ */
+    .arena-setting-stack {
+      display: block;
+      border-top: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.08));
+      padding: 14px 0 4px;
+    }
+    .arena-setting-head {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 12px; margin-bottom: 10px;
+    }
+    .arena-setting-field { display: block; margin: 12px 0 0; }
+    .arena-setting-label {
+      display: flex; align-items: baseline; gap: 6px;
+      margin-bottom: 6px;
+      font-size: 12px; font-weight: 600;
+      color: var(--dsw-alias-label-primary, #1a1a1a);
+    }
+    .arena-setting-label em {
+      font-style: normal; font-weight: 400; font-size: 11px;
+      color: var(--dsw-alias-label-tertiary, #8b909a);
+    }
+    .arena-setting-textarea {
+      box-sizing: border-box; display: block; width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--dsw-alias-border-l3, rgba(0,0,0,.14));
+      border-radius: var(--dsw-radius-sm, 8px);
+      background: var(--dsw-alias-bg-layer-1, #fff);
+      color: var(--dsw-alias-label-primary, #1a1a1a);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; line-height: 1.55;
+      resize: vertical;
+    }
+    .arena-setting-textarea:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -1px;
+    }
+    .arena-setting-tokens {
+      display: flex; flex-wrap: wrap; gap: 4px;
+    }
+    .arena-setting-token {
+      box-sizing: border-box; padding: 2px 7px;
+      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
+      border-radius: 999px;
+      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04));
+      color: var(--dsw-alias-label-secondary, #4b5563);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px; cursor: pointer;
+    }
+    .arena-setting-token:hover {
+      background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.08));
+      color: var(--dsw-alias-label-primary, #1a1a1a);
+    }
+    .arena-setting-readonly {
+      box-sizing: border-box; display: block; width: 100%;
+      margin: 0; padding: 8px 10px;
+      max-height: 200px; overflow: auto;
+      border: 1px dashed var(--dsw-alias-border-l3, rgba(0,0,0,.14));
+      border-radius: var(--dsw-radius-sm, 8px);
+      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.03));
+      color: var(--dsw-alias-label-secondary, #4b5563);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px; line-height: 1.55; white-space: pre-wrap;
+    }
+    .arena-setting-preview { max-height: 300px; }
+    .arena-setting-warn {
+      margin: 8px 0 0; font-size: 11px; line-height: 1.5;
+      color: var(--dsw-alias-state-warn-primary, #b45309);
+    }
+    .arena-setting-ok {
+      margin: 8px 0 0; font-size: 11px; line-height: 1.5;
+      color: var(--dsw-alias-state-success-primary, #15803d);
+    }
+    .arena-setting-actions {
+      display: flex; align-items: center; gap: 8px;
+      margin-top: 14px;
+    }
+    .arena-setting-btn {
+      box-sizing: border-box; height: 28px; padding: 0 12px;
+      border: 1px solid var(--dsw-alias-border-l3, rgba(0,0,0,.14));
+      border-radius: var(--dsw-radius-xs, 6px);
+      background: var(--dsw-alias-bg-layer-1, #fff);
+      color: var(--dsw-alias-label-primary, #1a1a1a);
+      font: inherit; font-size: 12px; cursor: pointer;
+    }
+    .arena-setting-btn:hover:not(:disabled) {
+      background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.05));
+    }
+    .arena-setting-btn:disabled { opacity: .5; cursor: default; }
+    .arena-setting-primary {
+      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.06));
+      font-weight: 600;
+    }
+
+    .arena-setting-choices {
+      box-sizing: border-box; display: inline-flex; align-items: center;
+      flex: 0 0 auto; padding: 2px; gap: 2px;
+      border-radius: var(--dsw-radius-sm, 8px);
+      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.05));
+    }
+    .arena-setting-choice {
+      box-sizing: border-box; height: 26px; padding: 0 12px;
+      border: 0; border-radius: var(--dsw-radius-xs, 6px);
+      background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
+      font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+    }
+    .arena-setting-choice:hover {
+      background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06));
+      color: var(--dsw-alias-label-primary, #1a1a1a);
+    }
+    .arena-setting-choice.isSelected {
+      background: var(--dsw-alias-bg-overlay, #fff);
+      color: var(--dsw-alias-label-primary, #1a1a1a);
+      box-shadow: var(--dsw-shadow-lv1, 0 1px 2px rgba(0,0,0,.1));
+    }
+    .arena-setting-choice:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 0;
+    }
+
+    /* ---- sidebar account row (compact style) ----------------------------------
+       The compact entry is portalled beside the account name, matching the
+       reference plugin: a 26x26 icon target that reads as part of that row
+       rather than as a second footer action. */
+    .arena-account-entry {
+      display: inline-flex; align-items: center; flex: none;
+    }
+    .arena-account-button {
+      box-sizing: border-box; width: 26px; height: 26px; min-width: 26px;
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 0; margin: 0; border: 0; border-radius: 6px;
+      background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
+      cursor: pointer; font: inherit; outline: 0;
+    }
+    .arena-account-button:hover {
+      background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06));
+      color: var(--dsw-alias-label-primary, #1a1a1a);
+    }
+    .arena-account-button:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 0;
+    }
+    /* The open arena is marked in the host's accent colour, as on its own rows. */
+    .arena-account-entry .arena-account-button[aria-pressed="true"] {
+      color: var(--dsw-alias-brand-primary);
+    }
+    .arena-account-glyph {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 16px; height: 16px;
+    }
+
+    /* ---- sidebar foot entry ---------------------------------------------------
+       Mirrors the host's footer-lane contract (see ds-harness-remote): a 42px
+       labelled row while the sidebar is wide, a 36x36 icon target in the rail.
+       Only our own element is styled, so neighbouring footer actions, usage and
+       Settings keep their own geometry. */
+    /* Both styles sit in the SAME 36px box with the SAME 18px glyph, so the icon
+       lands on the same pixel row and at the same size either way. Only the
+       presence of the label widens the clickable area — it must not move the
+       icon or scale it. */
+    /* Copied from ds-harness-remote's footer entry so the two sit on the same
+       baseline: the lane lays its occupants out inline, so any difference in
+       box height or display mode shifts one against the other. Same
+       display/margin/height as the reference, nothing invented here. */
+    .arena-dock-entry {
+      box-sizing: border-box; flex: none;
+      width: 36px; min-width: 36px; display: block; margin: 4px 2px;
+    }
+    .arena-dock-entry.arena-dock-wide {
+      flex: 0 1 auto; width: fit-content; min-width: 36px; max-width: 100%;
+      height: 42px;
+    }
+    .arena-dock-button {
+      box-sizing: border-box; width: 36px; height: 36px; min-height: 36px;
+      display: flex; align-items: center; justify-content: center;
+      gap: 0; padding: 0; margin: 0;
+      border: 0; border-inline: 0;
+      border-radius: var(--dsw-radius-md, 12px);
+      outline: 0;
+      background: transparent; color: var(--dsw-alias-label-primary);
+      font: inherit; cursor: pointer;
+    }
+    /* The labelled style keeps the same 36px row height and the same glyph box;
+       it only gains inline padding and left alignment for the text. */
+    .arena-dock-entry.arena-dock-wide .arena-dock-button {
+      width: auto; max-width: 100%; min-width: 0; height: 42px;
+      justify-content: flex-start;
+      gap: var(--dsh-sidebar-label-gap, 6px);
+      padding: 0 calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
+      border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent;
+      background-clip: padding-box; font-size: 14px; line-height: 22px; text-align: start;
+    }
+    /* Keyboard focus is shown with the host's ring, never a default outline,
+       which would appear as a black box around the control. */
+    .arena-dock-button:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06)); }
+    .arena-dock-button:focus:not(:focus-visible) { outline: 0; }
+    .arena-dock-button:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px;
+    }
+    /* The glyph box is exactly the drawn size. Sizing the svg to "100%" of a
+       stretched flex item produced a non-square, oversized icon next to the
+       host's own 16px footer glyph. */
+    .arena-dock-glyph {
+      box-sizing: border-box; width: 16px; height: 16px; flex: 0 0 16px;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: var(--dsw-alias-label-primary);
+    }
+    .arena-dock-glyph svg { display: block; }
+    /* The active state marks the open arena in the host's accent colour. */
+    .arena-dock-entry.arena-dock-active .arena-dock-glyph {
+      color: var(--dsw-alias-brand-primary);
+    }
+    .arena-dock-label {
+      min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    /* Opening the arena must not resize or move this control: only the glyph
+       colour changes. Any width adjustment here makes the button jump between
+       states, which reads as two different controls. */
+
+    /* ---- the board ---- */
+    .arena-board-wrap { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+    /* The shell carries the board's footprint so the effects layer can sit on
+       top of the pieces instead of under them. */
+    .arena-board-shell { position: relative; width: 100%; }
+    .arena-board {
+      position: relative;
+      width: 100%;
+      /* Geometry tokens. --cell-w/--cell-h are percentages of the board for
+         positioning bands; --sq is the shorter cell side in absolute units for
+         anything circular or type-bearing (a percentage cannot serve both axes
+         here: the board is 9 wide by 10 tall). */
+      --cell-w: calc(100% / 9);
+      --cell-h: calc(100% / 10);
+      --sq: calc(var(--arena-board-size, 440px) / 10);
+      aspect-ratio: 9 / 10;
+      border-radius: 8px;
+      padding: 0;
+      background:
+        radial-gradient(120% 90% at 20% 0%, rgba(255,255,255,.35), transparent 55%),
+        linear-gradient(150deg, #e8cfa4 0%, #dcbb86 38%, #cfa96f 72%, #c19b60 100%);
+      box-shadow:
+        inset 0 0 0 2px rgba(120, 78, 34, .45),
+        inset 0 0 26px rgba(120, 78, 34, .22),
+        0 6px 18px rgba(60, 36, 10, .28);
+      user-select: none;
+      overflow: hidden;
+    }
+    /* Wood grain: repeating thin diagonals at very low contrast. */
+    .arena-board::before {
+      content: ''; position: absolute; inset: 0; pointer-events: none;
+      background-image: repeating-linear-gradient(
+        97deg,
+        rgba(120, 78, 34, .05) 0px,
+        rgba(120, 78, 34, .05) 1px,
+        transparent 1px,
+        transparent 5px
+      );
+      opacity: .75;
+    }
+
+    .arena-grid { position: absolute; inset: 0; pointer-events: none; }
+    /* The 8x9 interior grid, drawn as lines between square centres. */
+    /* Lines run through the piece centres: half a cell of inset on every side,
+       with 8 interior vertical gaps and 9 interior horizontal gaps. */
+    .arena-grid-inner {
+      position: absolute;
+      left: calc(var(--cell-w) / 2); right: calc(var(--cell-w) / 2);
+      top: calc(var(--cell-h) / 2); bottom: calc(var(--cell-h) / 2);
+      background-image:
+        linear-gradient(to right, rgba(92, 58, 22, .78) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(92, 58, 22, .78) 1px, transparent 1px);
+      background-size: calc(100% / 8) 100%, 100% calc(100% / 9);
+      background-position: 0 0;
+      box-shadow: 0 0 0 1px rgba(92, 58, 22, .78);
+    }
+    /* Geometry shared by the grid, the river and the palaces.
+       Two families of value are needed and they are NOT interchangeable:
+       - --cell-w / --cell-h are percentages of the board, used for positioning
+         bands (a percentage resolves against the board itself).
+       - --sq is the board's shorter cell side in absolute units, used for
+         anything that must stay circular or hold type (a piece, a glyph).
+         A board cell is 1/9 of the width and 1/10 of the height, and the board
+         is 9:10, so the width cell is the smaller one. */
+    /* The river: a clear band between the two halves, carrying 楚河 / 汉界.
+       Set in a serif face at a readable size, spaced apart, with a hairline rule
+       on each side so the band reads as a deliberate part of the board. */
+    .arena-river {
+      position: absolute;
+      left: calc(var(--cell-w) / 2); right: calc(var(--cell-w) / 2);
+      top: calc(var(--cell-h) * 4.5);
+      height: var(--cell-h);
+      display: flex; align-items: center; justify-content: center; gap: 18%;
+      background: linear-gradient(180deg,
+        rgba(232, 207, 164, .96) 0%,
+        rgba(226, 198, 150, .99) 50%,
+        rgba(232, 207, 164, .96) 100%);
+      box-shadow: inset 0 1px 0 rgba(92,58,22,.5), inset 0 -1px 0 rgba(92,58,22,.5);
+      color: rgba(88, 54, 18, .72);
+      font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
+      font-size: calc(var(--sq) * 0.42);
+      font-weight: 700;
+      letter-spacing: .18em;
+      text-shadow: 0 1px 0 rgba(255, 248, 232, .55);
+      user-select: none;
+      pointer-events: none;
+    }
+    /* A short rule on the outer edge of each word, echoing a printed board. */
+    .arena-river span {
+      position: relative;
+      display: inline-block;
+      line-height: 1;
+    }
+    .arena-river span::before,
+    .arena-river span::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: calc(100% + 8px);
+      width: calc(var(--cell-w) * 0.55);
+      height: 1px;
+      background: rgba(92, 58, 22, .35);
+    }
+    .arena-river span::before { right: calc(100% + 8px); }
+    /* Palace diagonals: an X across each side's 3x3 box (files d-f).
+       The box must span cell CENTRES, not cell edges, so it starts half a cell
+       in from file d: left = 3.5 cells, width = 2 cells (d-centre to f-centre).
+       Getting this wrong shifts the X half a cell off the pieces it connects. */
+    .arena-palace {
+      position: absolute;
+      left: calc(var(--cell-w) * 3.5);
+      width: calc(var(--cell-w) * 2);
+      height: calc(var(--cell-h) * 2);
+    }
+    .arena-palace-top {
+      top: calc(var(--cell-h) * 0.5);
+      background:
+        linear-gradient(to bottom right, transparent calc(50% - 1px), rgba(92,58,22,.75) 50%, transparent calc(50% + 1px)),
+        linear-gradient(to bottom left, transparent calc(50% - 1px), rgba(92,58,22,.75) 50%, transparent calc(50% + 1px));
+    }
+    .arena-palace-bottom {
+      bottom: calc(var(--cell-h) * 0.5);
+      background:
+        linear-gradient(to bottom right, transparent calc(50% - 1px), rgba(92,58,22,.75) 50%, transparent calc(50% + 1px)),
+        linear-gradient(to bottom left, transparent calc(50% - 1px), rgba(92,58,22,.75) 50%, transparent calc(50% + 1px));
+    }
+
+    /* Last-move markers sit under the pieces. */
+    .arena-mark { position: absolute; pointer-events: none; }
+    .arena-mark::after {
+      content: ''; position: absolute; inset: 18%;
+      border-radius: 6px;
+    }
+    .arena-mark-from::after { box-shadow: inset 0 0 0 2px rgba(37, 99, 235, .55); }
+    .arena-mark-to::after { background: rgba(37, 99, 235, .22); box-shadow: inset 0 0 0 2px rgba(37,99,235,.7); }
+
+    /* ---- squares and pieces ---- */
+    .arena-cells {
+      position: absolute; inset: 0;
+      display: grid; grid-template-columns: repeat(9, 1fr); grid-template-rows: repeat(10, 1fr);
+    }
+    .arena-cell {
+      position: relative; display: flex; align-items: center; justify-content: center;
+      background: transparent; border: none; padding: 0; cursor: default;
+      font-family: inherit; -webkit-tap-highlight-color: transparent;
+    }
+    .arena-cell:disabled { cursor: default; }
+    .arena-cell:focus-visible { outline: 2px solid rgba(37,99,235,.8); outline-offset: -2px; border-radius: 6px; }
+    /* Legal-move hint: a soft ring plus a dot. */
+    .arena-cell-target::before {
+      content: ''; position: absolute; width: 26%; height: 26%; border-radius: 999px;
+      background: radial-gradient(circle, rgba(34,197,94,.85), rgba(34,197,94,.35));
+      box-shadow: 0 0 8px rgba(34,197,94,.5);
+    }
+    .arena-cell-selected { background: rgba(37, 99, 235, .16); }
+
+    /* A board cell is 1/9 wide by 1/10 tall, so it is not square. A piece sized
+       with a percentage width plus aspect-ratio inherits that skew and renders as
+       an ellipse. Sizing from one dimension keeps it a true circle. */
+    .arena-piece {
+      position: relative;
+      width: calc(var(--sq) * 0.82);
+      height: calc(var(--sq) * 0.82);
+      flex: 0 0 auto;
+      border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: transform 140ms cubic-bezier(.2,.8,.3,1), box-shadow 140ms ease;
+      box-shadow:
+        0 2px 3px rgba(60, 36, 10, .45),
+        inset 0 -2px 3px rgba(120, 78, 34, .35),
+        inset 0 2px 2px rgba(255,255,255,.85);
+      z-index: 2;
+    }
+    .arena-piece-red {
+      background: radial-gradient(circle at 34% 28%, #fffaf0 0%, #f7e7c8 45%, #e6cda2 78%, #d3b483 100%);
+      color: #9b1c14;
+      box-shadow:
+        0 2px 4px rgba(60, 36, 10, .5),
+        inset 0 0 0 2px rgba(155, 28, 20, .55),
+        inset 0 0 0 4px rgba(255, 250, 240, .9),
+        inset 0 -2px 4px rgba(120, 78, 34, .35);
+    }
+    .arena-piece-black {
+      background: radial-gradient(circle at 34% 28%, #fdfaf3 0%, #efe3cb 45%, #dcc9a6 78%, #c6ae86 100%);
+      color: #1f2937;
+      box-shadow:
+        0 2px 4px rgba(60, 36, 10, .5),
+        inset 0 0 0 2px rgba(31, 41, 55, .55),
+        inset 0 0 0 4px rgba(253, 250, 243, .9),
+        inset 0 -2px 4px rgba(120, 78, 34, .35);
+    }
+    .arena-piece-glyph {
+      font-size: calc(var(--sq) * 0.54);
+      font-weight: 700; line-height: 1;
+      text-shadow: 0 1px 0 rgba(255,255,255,.55);
+      font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
+    }
+    .arena-piece-hover { transform: translateY(-1px) scale(1.06); }
+
+    /* ---- move effects ---- */
+    .arena-fx-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+    .arena-fx-land {
+      position: absolute; pointer-events: none;
+      border-radius: 8px;
+      animation: arena-land 420ms ease-out forwards;
+    }
+    @keyframes arena-land {
+      0% { box-shadow: inset 0 0 0 3px rgba(34,197,94,.9); background: rgba(34,197,94,.28); }
+      100% { box-shadow: inset 0 0 0 3px rgba(34,197,94,0); background: rgba(34,197,94,0); }
+    }
+    .arena-fx-capture {
+      position: absolute; display: flex; align-items: center; justify-content: center;
+      pointer-events: none; border-radius: 999px;
+      animation: arena-capture 480ms cubic-bezier(.3,.7,.4,1) forwards;
+    }
+    .arena-fx-glyph {
+      font-size: calc(var(--arena-board-size, 440px) / 9 * 0.52); font-weight: 700;
+      font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
+      opacity: .9;
+    }
+    @keyframes arena-capture {
+      0% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(239,68,68,.6); }
+      40% { transform: scale(1.35); opacity: .75; box-shadow: 0 0 0 12px rgba(239,68,68,0); }
+      100% { transform: scale(.4); opacity: 0; }
+    }
+    .arena-board-animating .arena-piece { transition: transform 200ms ease; }
+
+    /* ---- monitor cards ---- */
+    .arena-card {
+      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
+      border-radius: var(--dsw-radius-sm, 8px);
+      background: var(--dsw-alias-bg-layer-1, rgba(255,255,255,.6));
+      padding: 8px 10px; display: flex; flex-direction: column; gap: 3px;
+      position: relative; overflow: hidden;
+    }
+    .arena-card-turn { border-color: var(--dsw-alias-brand-primary, #2563eb); }
+    .arena-card-turn::before {
+      content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+      background: var(--dsw-alias-brand-primary, #2563eb);
+    }
+    .arena-card-head { display: flex; align-items: center; gap: 6px; }
+    .arena-dot { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 auto; }
+    .arena-dot-black { background: #1f2937; box-shadow: 0 0 0 2px rgba(31,41,55,.18); }
+    .arena-dot-idle { background: var(--dsw-alias-state-idle-primary, #9ca3af); }
+    .arena-dot-thinking { background: var(--dsw-alias-state-warn-primary, #f59e0b); animation: arena-pulse 1.1s ease-in-out infinite; }
+    .arena-dot-error { background: var(--dsw-alias-state-error-primary, #ef4444); }
+    .arena-dot-moved { background: var(--dsw-alias-state-success-primary, #22c55e); }
+    @keyframes arena-pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+    .arena-player-name { font-weight: 600; font-size: 12px; }
+    .arena-meta { color: var(--dsw-alias-label-tertiary, #6b7280); font-size: 11px; word-break: break-all; }
+    .arena-badge {
+      display: inline-block; padding: 0 5px; border-radius: var(--dsw-radius-xs, 4px);
+      background: var(--dsw-alias-card-fill, rgba(0,0,0,.05));
+      color: var(--dsw-alias-label-secondary, #374151); font-size: 10px;
+    }
+    .arena-badge-turn { background: var(--dsw-alias-brand-primary, #2563eb); color: #fff; }
+    .arena-link {
+      background: none; border: none; padding: 0; cursor: pointer; text-align: left;
+      color: var(--dsw-alias-link, #2563eb); font-size: 11px; font-family: inherit;
+    }
+    .arena-link:hover { text-decoration: underline; }
+
+    /* ---- result banner ---- */
+    .arena-result {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: var(--dsw-radius-sm, 8px);
+      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
+      background: linear-gradient(135deg, rgba(37,99,235,.10), rgba(37,99,235,.02));
+    }
+    .arena-result-red { background: linear-gradient(135deg, rgba(192,57,43,.16), rgba(192,57,43,.03)); border-color: rgba(192,57,43,.35); }
+    .arena-result-black { background: linear-gradient(135deg, rgba(31,41,55,.16), rgba(31,41,55,.03)); border-color: rgba(31,41,55,.35); }
+    .arena-result-draw { background: linear-gradient(135deg, rgba(107,114,128,.16), rgba(107,114,128,.03)); }
+    .arena-result-trophy { font-size: 22px; line-height: 1; }
+    .arena-result-title { font-size: 15px; font-weight: 700; }
+    .arena-result-reason { font-size: 11px; color: var(--dsw-alias-label-tertiary, #6b7280); }
+
+    .arena-status {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 10px; border-radius: var(--dsw-radius-sm, 8px);
+      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04));
+      font-size: 12px;
+    }
+    /* The same information is rendered twice: once as a wide strip above the
+       board and once inline at the top of the side column. Immersive fullscreen
+       swaps which one is visible, so exactly one must show at any time.
+       Declared after .arena-status so it wins at equal specificity. */
+    .arena-status-inline { display: none; }
+    .arena-panel-fs .arena-status-wide { display: none; }
+    .arena-panel-fs .arena-status-inline { display: flex; }
+
+    /* ---- move list ---- */
+    .arena-history { display: flex; flex-wrap: wrap; gap: 4px; max-height: 96px; overflow: auto; }
+    .arena-move {
+      cursor: pointer; transition: background 120ms ease;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px;
+      padding: 2px 5px; border-radius: var(--dsw-radius-xs, 4px);
+      background: var(--dsw-alias-card-fill, rgba(0,0,0,.05));
+      color: var(--dsw-alias-label-secondary, #374151);
+      display: inline-flex; gap: 3px; align-items: center;
+    }
+    .arena-move-black { background: var(--dsw-alias-bg-layer-3, rgba(0,0,0,.09)); }
+    .arena-move-capture { box-shadow: inset 0 0 0 1px rgba(239,68,68,.45); }
+    .arena-move-idx { opacity: .5; }
+    .arena-move:hover { background: var(--dsw-alias-brand-primary, #2563eb); color: #fff; }
+    .arena-move-preview { box-shadow: inset 0 0 0 1px var(--dsw-alias-brand-primary, #2563eb); }
+
+    .arena-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 6px 12px; border-radius: var(--dsw-radius-sm, 8px);
+      border: 1px solid var(--dsw-alias-border-l3, rgba(0,0,0,.12));
+      background: var(--dsw-alias-bg-layer-1, #fff);
+      color: var(--dsw-alias-label-primary, #111); cursor: pointer;
+      font-size: 12px; font-family: inherit;
+    }
+    .arena-btn:hover { background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.06)); }
+    .arena-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .arena-btn-primary {
+      background: var(--dsw-alias-button-primary-fill, #2563eb);
+      border-color: transparent; color: var(--dsw-alias-label-on-color, #fff);
+    }
+    .arena-btn-primary:hover { background: var(--dsw-alias-button-primary-hover, #1d4ed8); }
+    .arena-btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    .arena-field { display: flex; flex-direction: column; gap: 4px; }
+    .arena-label { font-size: 11px; color: var(--dsw-alias-label-tertiary, #6b7280); }
+    .arena-select, .arena-input {
+      width: 100%; padding: 5px 7px; font-size: 12px; font-family: inherit;
+      border-radius: var(--dsw-radius-xs, 4px);
+      border: 1px solid var(--dsw-alias-border-l3, rgba(0,0,0,.14));
+      background: var(--dsw-alias-bg-layer-1, #fff);
+      color: var(--dsw-alias-label-primary, #111);
+    }
+    .arena-tabs { display: flex; gap: 4px; }
+    .arena-tab {
+      padding: 4px 10px; font-size: 11px; cursor: pointer; font-family: inherit;
+      border-radius: var(--dsw-radius-xs, 4px);
+      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.1));
+      background: transparent; color: var(--dsw-alias-label-secondary, #374151);
+    }
+    .arena-tab-active {
+      background: var(--dsw-alias-brand-primary, #2563eb); color: var(--dsw-alias-label-on-color, #fff);
+      border-color: transparent;
+    }
+    .arena-rows { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow: auto; }
+    .arena-row {
+      display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+      border-radius: var(--dsw-radius-sm, 8px); cursor: pointer; text-align: left;
+      border: 1px solid transparent; background: transparent; font-family: inherit; width: 100%;
+      color: var(--dsw-alias-label-primary, #111);
+    }
+    .arena-row:hover { background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.06)); }
+    .arena-row-active { border-color: var(--dsw-alias-border-selected, var(--dsw-alias-brand-primary, #2563eb)); }
+
+    /* The collapsed pill is 30px tall and drags by its body. */
+    /* Decorative expand hint inside the pill: it must inherit the pill's own
+       grab cursor and never look like a separate control. */
+
+    .arena-toast {
+      position: absolute; left: 50%; transform: translateX(-50%); top: 44px;
+      padding: 5px 11px; border-radius: var(--dsw-radius-sm, 8px);
+      background: var(--dsw-alias-state-error-primary, #ef4444);
+      color: var(--dsw-alias-label-on-color, #fff); font-size: 11px; pointer-events: none;
+      max-width: 90%; z-index: 5;
+    }
+    .arena-empty { color: var(--dsw-alias-label-tertiary, #6b7280); font-size: 12px; padding: 12px 0; text-align: center; }
+    .arena-err { color: var(--dsw-alias-state-error-primary, #ef4444); font-size: 11px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .arena-piece, .arena-fx-land, .arena-fx-capture, .arena-dot-thinking { animation: none !important; transition: none !important; }
+    }
+    `
+
+    /**
+     * Emit the plugin stylesheet.
+     *
+     * Both root trees need it — the overlay renders the board, the sidebar row
+     * renders the dock button — and they mount independently. Each mount gets
+     * its own `<style>` element; identical sheets collapse in the cascade, so a
+     * duplicate is harmless, and keeping it per-render means unmounting either
+     * tree never strips styles the other still needs.
+     */
+    function Styles() {
+      return h('style', { 'data-dsh-arena': STYLE_ID }, CSS)
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* new-match form                                                      */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Choose the initial model for a seat.
+     *
+     * Prefers the model the current session already runs, so the first choice
+     * in the list is the one the user is actually using; falls back to the
+     * deployment default, then to the first routable model.
+     */
+    function preferredModelIndex(options, catalog, preferred) {
+      if (options.length === 0) return 0
+      const wanted = preferred ?? catalog?.default ?? null
+      if (wanted !== null && wanted !== undefined && typeof wanted.provider === 'string') {
+        const index = options.findIndex(
+          (option) => option.provider === wanted.provider && option.model === wanted.model,
+        )
+        if (index >= 0) return index
+      }
+      return 0
+    }
+
+    /**
+     * The reasoning levels one model offers, in provider order.
+     *
+     * A provider without a `reasoning` block does not expose the choice at all,
+     * so callers must treat an empty list as "this model has no levels" rather
+     * than "no levels selected".
+     */
+    function effortChoicesOf(option) {
+      const reasoning = option?.reasoning ?? null
+      if (reasoning === null || !Array.isArray(reasoning.efforts)) return []
+      return reasoning.efforts.map((effort) => ({ id: effort.id, name: effort.name ?? effort.id }))
+    }
+
+    /** The label to show for a stored effort id, falling back to the raw id. */
+    function effortNameOf(option, effortId) {
+      if (effortId === undefined || effortId === null) return null
+      const found = effortChoicesOf(option).find((effort) => effort.id === effortId)
+      return found === undefined ? effortId : found.name
+    }
+
+    /**
+     * The reasoning-level row for one seat.
+     *
+     * Rendered only for a model that offers levels: a provider without them would
+     * otherwise show a dead control. The first chip is the model's own default,
+     * so leaving it selected preserves the pre-existing behaviour.
+     */
+    function EffortRow({ option, value, onPick, t }) {
+      const choices = effortChoicesOf(option)
+      if (choices.length === 0) return null
+      const defaultLabel = option.reasoning?.defaultEffort === undefined
+        ? t('effortProviderDefault')
+        : effortNameOf(option, option.reasoning.defaultEffort)
+      return h('div', { className: 'arena-field' },
+        h('span', { className: 'arena-label' }, t('effortLabel')),
+        h('div', { className: 'arena-tabs' },
+          [null, ...choices.map((effort) => effort.id)].map((id) => {
+            const label = id === null
+              ? defaultLabel
+              : (choices.find((effort) => effort.id === id)?.name ?? id)
+            const active = id === null ? value === null : value === id
+            return h('button', {
+              key: id ?? 'default',
+              type: 'button',
+              className: `arena-tab${active ? ' arena-tab-active' : ''}`,
+              'aria-pressed': active,
+              onClick: () => onPick(id),
+            }, label)
+          })))
+    }
+
+    function NewMatchForm({ catalog, workspaces, onCreate, onCancel, t }) {
+      const options = useMemo(() => modelOptions(catalog), [catalog])
+      const [mode, setMode] = useState('human-vs-ai')
+      // Same lesson as the workspace picker: `options` arrives asynchronously,
+      // so a useState initializer would capture an empty list. `null` means "not
+      // chosen yet — follow the default index", and the default is derived from
+      // the catalog on every render.
+      const [pickedRed, setPickedRed] = useState(null)
+      const [pickedBlack, setPickedBlack] = useState(null)
+      // `null` means "follow this model's own default", which is what a match got
+      // before the choice existed: selecting a level is opt-in, so an untouched
+      // form behaves exactly as it used to.
+      const [redEffort, setRedEffort] = useState(null)
+      const [blackEffort, setBlackEffort] = useState(null)
+      const defaultRed = preferredModelIndex(options, catalog)
+      const defaultBlack = options.length > 1
+        ? Math.min(defaultRed + 1, options.length - 1)
+        : defaultRed
+      /** Clamp a pick into the current list, else use the default. */
+      const seatIndex = (picked, fallback) => (picked !== null && picked >= 0 && picked < options.length
+        ? picked
+        : (fallback < options.length ? fallback : 0))
+      const redPick = seatIndex(pickedRed, defaultRed)
+      const blackPick = seatIndex(pickedBlack, defaultBlack)
+      // Player sessions are real conversations, so they belong to a workspace.
+      //
+      // `workspaces` arrives asynchronously, so the choice cannot be captured in
+      // a useState initializer: that would freeze the empty value from the first
+      // render. `null` means "not chosen yet".
+      //
+      // The server's default is "most recently updated workspace", but creating a
+      // match itself bumps that timestamp — so a bare default reinforces itself
+      // and a user's earlier choice is never honoured. The remembered choice
+      // takes priority, and it is written as soon as the user picks.
+      const [pickedWorkspace, setPickedWorkspace] = useState(() => readRememberedWorkspace())
+      const defaultWorkspaceId = workspaces?.defaultId ?? ''
+      const availableWorkspaces = workspaces?.items ?? []
+      // A pick that is not (or no longer) in the list falls back to the default.
+      const workspaceId = pickedWorkspace !== null
+        && availableWorkspaces.some((workspace) => workspace.id === pickedWorkspace)
+        ? pickedWorkspace
+        : defaultWorkspaceId
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+
+      const redIsAi = mode !== 'human-vs-human'
+      const blackIsAi = mode === 'ai-vs-ai'
+      const needsWorkspace = redIsAi || blackIsAi
+
+      const submit = useCallback(async () => {
+        setBusy(true)
+        setError(null)
+        try {
+          if (needsWorkspace && workspaceId !== '') rememberWorkspace(workspaceId)
+          // `reasoningEffort` is omitted when unset so the provider keeps its own
+          // default; `index.js` forwards it to `agent.model.select()` verbatim.
+          const seat = (index, effort) => {
+            const chosen = pick(options, index)
+            return effort === null || chosen === null
+              ? chosen
+              : { ...chosen, reasoningEffort: effort }
+          }
+          await onCreate({
+            gameId: 'xiangqi',
+            red: redIsAi ? { kind: 'ai', model: seat(redPick, redEffort) } : { kind: 'human' },
+            black: blackIsAi ? { kind: 'ai', model: seat(blackPick, blackEffort) } : { kind: 'human' },
+            ...(needsWorkspace && workspaceId !== '' ? { workspaceId } : {}),
+            autoStart: true,
+          })
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        } finally {
+          setBusy(false)
+        }
+      }, [blackEffort, blackIsAi, blackPick, needsWorkspace, onCreate, options, redEffort, redIsAi, redPick, workspaceId])
+
+      const disabled = options.length === 0 || busy
+
+      return h('div', { className: 'arena-body' },
+        h('div', { className: 'arena-field' },
+          h('span', { className: 'arena-label' }, t('chooseMode')),
+          h('div', { className: 'arena-tabs' },
+            [['human-vs-ai', t('vsAi')], ['ai-vs-ai', t('aiVsAi')], ['human-vs-human', t('humanVsHuman')]]
+              .map(([value, label]) => h('button', {
+                key: value,
+                type: 'button',
+                className: `arena-tab${mode === value ? ' arena-tab-active' : ''}`,
+                onClick: () => setMode(value),
+              }, label)))),
+        redIsAi ? h(React.Fragment, null,
+          h('div', { className: 'arena-field' },
+            h('span', { className: 'arena-label' }, `${t('chooseRed')} · ${t('model')}`),
+            h('select', {
+              className: 'arena-select',
+              value: redPick,
+              onChange: (event) => {
+                setPickedRed(Number(event.target.value))
+                // Levels are per model; a level chosen for one may not exist on
+                // the next, so return to that model's own default.
+                setRedEffort(null)
+              },
+            }, options.map((option, index) => h('option', { key: `${option.provider}/${option.model}`, value: index }, option.label)))),
+          h(EffortRow, {
+            option: options[redPick],
+            value: redEffort,
+            onPick: setRedEffort,
+            t,
+          })) : null,
+        blackIsAi ? h(React.Fragment, null,
+          h('div', { className: 'arena-field' },
+            h('span', { className: 'arena-label' }, `${t('chooseBlack')} · ${t('model')}`),
+            h('select', {
+              className: 'arena-select',
+              value: blackPick,
+              onChange: (event) => {
+                setPickedBlack(Number(event.target.value))
+                setBlackEffort(null)
+              },
+            }, options.map((option, index) => h('option', { key: `${option.provider}/${option.model}`, value: index }, option.label)))),
+          h(EffortRow, {
+            option: options[blackPick],
+            value: blackEffort,
+            onPick: setBlackEffort,
+            t,
+          })) : null,
+        // Player sessions land in this workspace as ordinary conversations, so
+        // name it instead of letting the platform guess.
+        needsWorkspace && availableWorkspaces.length > 0
+          ? h('div', { className: 'arena-field' },
+            h('span', { className: 'arena-label' }, t('workspaceLabel')),
+            h('select', {
+              className: 'arena-select',
+              value: workspaceId,
+              onChange: (event) => {
+                setPickedWorkspace(event.target.value)
+                // Remember immediately: opening the form again must reuse it.
+                rememberWorkspace(event.target.value)
+              },
+            }, availableWorkspaces.map((workspace) => h('option', {
+              key: workspace.id,
+              value: workspace.id,
+              title: workspace.path,
+            }, workspace.title || workspace.path))),
+            h('span', { className: 'arena-meta' }, t('workspaceHint')))
+          : null,
+        needsWorkspace && availableWorkspaces.length === 0
+          ? h('div', { className: 'arena-err' }, t('noWorkspace'))
+          : null,
+        options.length === 0 ? h('div', { className: 'arena-empty' }, t('waitingStart')) : null,
+        error === null ? null : h('div', { className: 'arena-err' }, error),
+        h('div', { className: 'arena-btn-row' },
+          h('button', {
+            type: 'button',
+            className: 'arena-btn arena-btn-primary',
+            disabled: disabled || (needsWorkspace && availableWorkspaces.length === 0),
+            onClick: () => { void submit() },
+          }, busy ? t('loading') : t('start')),
+          h('button', { type: 'button', className: 'arena-btn', onClick: onCancel }, t('cancel'))))
+    }
+
+    /** Read a model option safely. */
+    function pick(options, index) {
+      const option = options[index] ?? options[0]
+      if (option === undefined) return MODEL_FALLBACK
+      return { provider: option.provider, model: option.model }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* match view                                                          */
+    /* ------------------------------------------------------------------ */
+
+    /** A prominent result banner; the outcome is the most important fact after a match. */
+    function ResultBanner({ view, t }) {
+      if (view.status !== 'finished' || view.result === null) return null
+      const { winner, reason } = view.result
+      const reasonText = {
+        checkmate: t('reasonCheckmate'),
+        stalemate: t('reasonStalemate'),
+        repetition: t('reasonRepetition'),
+        idle: t('reasonIdle'),
+        resign: t('reasonResign'),
+      }[reason] ?? reason
+      const title = winner === 'draw'
+        ? t('draw')
+        : winner === 'red' ? t('winnerRed') : t('winnerBlack')
+      const tone = winner === 'draw' ? 'draw' : winner
+      return h('div', { className: `arena-result arena-result-${tone}` },
+        h('span', { className: 'arena-result-trophy', 'aria-hidden': true },
+          winner === 'draw' ? '⚖️' : '🏆'),
+        h('div', { className: 'arena-grow' },
+          h('div', { className: 'arena-result-title' }, title),
+          h('div', { className: 'arena-result-reason' }, reasonText)))
+    }
+
+    /** One participant card in the monitor column. */
+    function PlayerCard({ player, view, onOpenSession, t }) {
+      const isTurn = view.status === 'active' && view.turn === player.side
+      // "Thinking" describes a model working, not a person about to click.
+      const turnBadge = !isTurn
+        ? null
+        : player.kind === 'human' ? t('yourTurn') : t('thinking')
+      // A default seat name echoes the side, so the localized label alone reads
+      // better than "红方 · You". An empty name means "just call it the side".
+      const sideLabel = player.side === 'red' ? t('red') : t('black')
+      const rawName = typeof player.name === 'string' ? player.name : ''
+      const seatTitle = rawName === '' || rawName.includes(sideLabel)
+        ? sideLabel
+        : `${sideLabel} · ${rawName}`
+      return h('div', { className: `arena-card${isTurn ? ' arena-card-turn' : ''}` },
+        h('div', { className: 'arena-card-head' },
+          h('span', { className: `arena-dot arena-dot-${player.side === 'red' ? 'red' : 'black'}` }),
+          h('span', { className: 'arena-player-name' }, seatTitle),
+          turnBadge === null
+            ? null
+            : h('span', { className: 'arena-badge arena-badge-turn' }, turnBadge),
+          player.inCheck ? h('span', { className: 'arena-badge' }, t('check')) : null),
+        h('div', { className: 'arena-meta' },
+          player.kind === 'human' ? t('human') : `${t('ai')} · ${describePlayer(player, view, t)}`),
+        player.model === null || player.model === undefined
+          ? null
+          : h('div', { className: 'arena-meta' },
+            `${t('model')}: ${player.model.provider}/${player.model.model}`
+            // The stored id is exactly what `select()` recorded. The catalog is not
+            // available here, and the ids are short and meaningful ("high", "xhigh").
+            + (player.model.reasoningEffort === undefined || player.model.reasoningEffort === null
+              ? ''
+              : ` · ${t('effortLabel')} ${player.model.reasoningEffort}`)),
+        player.sessionId === null || player.sessionId === undefined
+          ? null
+          : h('button', {
+            type: 'button',
+            className: 'arena-link',
+            onClick: () => onOpenSession(player.sessionId),
+            title: player.sessionId,
+          }, `${t('openSession')} →`))
+    }
+
+    /**
+     * The move list.
+     *
+     * Hovering or focusing an entry previews that position on the board, so the
+     * list doubles as a replay control instead of being decorative text.
+     */
+    function MoveList({ view, t, onPreview, previewSeq }) {
+      const moves = view.history
+      return h('div', { className: 'arena-card' },
+        h('div', { className: 'arena-card-head' },
+          h('span', { className: 'arena-player-name' }, t('historyTitle')),
+          h('span', { className: 'arena-badge' }, `${moves.length} ${t('moveCount')}`),
+          onPreview === undefined
+            ? null
+            : h('span', { className: 'arena-meta', style: { marginLeft: 'auto' } }, t('replayHint'))),
+        moves.length === 0
+          ? h('div', { className: 'arena-meta' }, t('noMoves'))
+          : h('div', { className: 'arena-history', onMouseLeave: () => onPreview?.(null) },
+            moves.map((entry) => h('span', {
+              key: entry.seq,
+              className: `arena-move${entry.side === 'black' ? ' arena-move-black' : ''}${
+                entry.captured ? ' arena-move-capture' : ''}${
+                previewSeq === entry.seq ? ' arena-move-preview' : ''}`,
+              title: `${entry.side === 'red' ? t('red') : t('black')} ${entry.text}${
+                entry.captured ? ` · ${t('captured')}` : ''}`,
+              onMouseEnter: () => onPreview?.(entry.seq),
+              onFocus: () => onPreview?.(entry.seq),
+              tabIndex: onPreview === undefined ? -1 : 0,
+            },
+            h('span', { className: 'arena-move-idx' }, String(entry.seq)),
+            entry.text))))
+    }
+
+    /**
+     * Rebuild the board as it stood after `seq` moves by replaying the move
+     * list from the server. The authoritative position stays on the
+     * coordinator; this is a read-only preview and never feeds back.
+     */
+    function boardAt(view, seq) {
+      if (seq === null || seq === undefined) return { board: view.board, lastMove: null }
+      if (!Array.isArray(view.startBoard) || !Array.isArray(view.history)) {
+        return { board: view.board, lastMove: null }
+      }
+      const board = view.startBoard.map((piece) => (piece === null ? null : { ...piece }))
+      let lastMove = null
+      for (const entry of view.history) {
+        if (entry.seq > seq) break
+        const from = squareCoords(entry.from)
+        const to = squareCoords(entry.to)
+        // Older history entries carry only notation; they cannot be replayed,
+        // so stop there and show the live board instead of a wrong one.
+        if (from === null || to === null) return { board: view.board, lastMove: null }
+        board[to.y * 9 + to.x] = board[from.y * 9 + from.x]
+        board[from.y * 9 + from.x] = null
+        lastMove = entry
+      }
+      return { board, lastMove }
+    }
+
+    function MatchView({ view, onMove, onOpenSession, onAbort, onResign, onIllegal, t }) {
+      const sides = humanSides(view)
+      const humanTurn = view.status === 'active' && sides.includes(view.turn)
+      const [previewSeq, setPreviewSeq] = useState(null)
+      // A new position invalidates a preview, so the board never shows a stale
+      // historical frame while the live game moves on.
+      useEffect(() => {
+        setPreviewSeq(null)
+      }, [view.ply, view.status])
+
+      const preview = previewSeq === null ? null : boardAt(view, previewSeq)
+      const shownBoard = preview === null ? view.board : preview.board
+      const { selected, onSelect } = useBoardSelection({
+        board: shownBoard,
+        legalMoves: view.legalMoves,
+        turn: view.turn,
+        mySides: sides,
+        onMove,
+        onIllegal,
+      })
+
+      // Animation state derived from the board itself, so a replay or a fresh
+      // load does not fire spurious bursts.
+      const fx = useMoveEffects(shownBoard)
+      const lastMove = preview === null
+        ? (view.history.length > 0 ? view.history[view.history.length - 1] : null)
+        : preview.lastMove
+
+      const turnLabel = view.turn === 'red' ? t('red') : view.turn === 'black' ? t('black') : '—'
+
+      // One headline and one hint: repeating "进行中" on both ends wastes the row.
+      const headline = view.status === 'active'
+        ? `${t('turnIndicator')}：${turnLabel}`
+        : view.status === 'finished' ? t('matchOver') : t('inProgress')
+      const hint = view.status === 'active'
+        ? (humanTurn ? t('yourTurn') : t('waiting'))
+        : view.status === 'finished' ? describeOutcome(view, t) : t('aborted')
+
+      // The turn strip lives above the board in the window, but immersive mode
+      // hides it to give the board the height. Render it in the side column
+      // instead so the information is never lost.
+      const statusStrip = h('div', { className: 'arena-status arena-status-inline' },
+        h('span', null, headline),
+        h('span', { className: 'arena-badge' }, hint))
+
+      return h('div', { className: 'arena-body' },
+        h(ResultBanner, { view, t }),
+        h('div', { className: 'arena-status arena-status-wide' },
+          h('span', null, headline),
+          h('span', { className: 'arena-badge' }, hint)),
+        h('div', { className: 'arena-main' },
+          h('div', { className: 'arena-board-col' },
+            h(Board, {
+              board: shownBoard,
+              legalMoves: view.legalMoves,
+              interactive: humanTurn && preview === null,
+              selected,
+              onSelect,
+              label: t('boardAria'),
+              lastMove,
+              animating: fx.key !== 0,
+              fx,
+            }),
+            h('div', { className: 'arena-meta arena-legend', style: { textAlign: 'center' } }, t('boardLegend'))),
+          h('div', { className: 'arena-side' },
+            statusStrip,
+            view.players.map((player) => h(PlayerCard, {
+              key: player.side,
+              player,
+              view,
+              onOpenSession,
+              t,
+            })),
+            h(MoveList, {
+              view,
+              t,
+              onPreview: setPreviewSeq,
+              previewSeq,
+            }),
+            h('div', { className: 'arena-btn-row' },
+              view.status === 'active'
+                ? h('button', {
+                  type: 'button',
+                  className: 'arena-btn',
+                  onClick: () => onAbort(view.id),
+                }, t('abortMatch'))
+                : null,
+              view.status === 'active' && sides.length > 0
+                ? h('button', {
+                  type: 'button',
+                  className: 'arena-btn',
+                  onClick: () => onResign(view.id, sides[0]),
+                }, t('resign'))
+                : null))))
+    }
+
+    /** Dot class for a participant's current state. */
+    function dotClass(player, view) {
+      if (player.status === 'error') return 'error'
+      if (view.status === 'active' && view.turn === player.side) {
+        return player.kind === 'ai' ? 'thinking' : 'moved'
+      }
+      if (player.status === 'thinking') return 'thinking'
+      if (player.status === 'moved') return 'moved'
+      return 'idle'
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* the floating window                                                 */
+    /* ------------------------------------------------------------------ */
+
+    function ArenaWindow({ onOpenSession, t }) {
+      const panelRef = useRef(null)
+      const dragRef = useRef(null)
+
+      // The arena is a side activity: every page load starts closed at its
+      // default geometry, never restoring a board the user did not ask for.
+      const restored = null
+      const positionRef = useRef(null)
+      // Two independent positions. The expanded window and the small pill are
+      // different sizes and live in different places on purpose: dragging the
+      // window must not move the pill, and vice versa, so each is remembered
+      // separately and restored to where the user left it.
+      const [position, setPosition] = useState(() => {
+        const width = PANEL_WIDTH
+        const stored = restored?.panel
+        if (stored !== null && stored !== undefined) {
+          // A stored position may predate a width change, so clamp it against
+          // the panel's current footprint instead of trusting it verbatim.
+          return clampPosition(stored.x, stored.y, width, PANEL_MIN_HEIGHT)
+        }
+        return defaultPosition(width)
+      })
+      const [fullscreen, setFullscreen] = useState(false)
+      // Visibility is owned by the ARENA_STORE, which the sidebar entry toggles:
+      // the sidebar and this overlay are separate slot trees, so one small store
+      // is the seam. It starts closed, so DSH startup never opens a board.
+      const [visible, setVisible] = useState(() => ARENA_STORE.get())
+      useEffect(() => ARENA_STORE.subscribe(() => setVisible(ARENA_STORE.get())), [])
+
+      const [matches, setMatches] = useState([])
+      const [selectedId, setSelectedId] = useState(null)
+      const [creating, setCreating] = useState(false)
+      const [catalog, setCatalog] = useState(null)
+      const [workspaces, setWorkspaces] = useState(null)
+      const [error, setError] = useState(null)
+      const [loading, setLoading] = useState(true)
+
+      /** Show a transient message in the window's toast strip. */
+      const flash = useCallback((message) => {
+        setError(message)
+        window.setTimeout(() => setError((current) => (current === message ? null : current)), 4000)
+      }, [])
+
+      // Mirror the latest positions for effects that must not re-subscribe.
+      positionRef.current = position
+
+      /**
+       * A no-op kept as the single place state would be persisted.
+       *
+       * Window geometry is intentionally not remembered: the arena opens closed
+       * at its default place on every page load, so nothing here needs saving.
+       * Keeping the call sites makes that decision explicit rather than leaving
+       * scattered writes that suggest persistence exists.
+       */
+      const persist = useCallback(() => {}, [])
+
+      /** Reload match state; the window is a pure subscriber. */
+      const refresh = useCallback(async () => {
+        try {
+          const payload = await api(ROUTES.state, {}, t)
+          setMatches(Array.isArray(payload.matches) ? payload.matches : [])
+          setError(null)
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        } finally {
+          setLoading(false)
+        }
+      }, [])
+
+      useEffect(() => {
+        void refresh()
+        const timer = setInterval(() => { void refresh() }, POLL_MS)
+        return () => clearInterval(timer)
+      }, [refresh])
+
+      // Keep the panel reachable whenever the viewport or the panel's own size
+      // changes. Measuring the real element matters: the panel grows and shrinks
+      // with its content (board vs. form, one match vs. many), and clamping
+      // against a guessed size left the title bar off-screen.
+      //
+      // Re-subscribed when the rendered surface changes: while collapsed the
+      // pill replaces the panel, so there is no panel node to observe. Without
+      // re-running on expand, the panel appeared at the pill's corner position
+      // (clipped) and only snapped into view on the first drag.
+      useLayoutEffect(() => {
+        const repair = () => reclampIntoView(panelRef.current, positionRef.current, setPosition)
+        window.addEventListener('resize', repair)
+        const node = panelRef.current
+        let observer
+        if (node !== null && typeof ResizeObserver === 'function') {
+          observer = new ResizeObserver(repair)
+          observer.observe(node)
+        }
+        // Correct immediately on mount/expand, before the browser paints the
+        // wrong corner.
+        repair()
+        return () => {
+          window.removeEventListener('resize', repair)
+          observer?.disconnect()
+        }
+      }, [fullscreen])
+
+      const selected = useMemo(
+        () => matches.find((match) => match.id === selectedId) ?? matches[0] ?? null,
+        [matches, selectedId],
+      )
+
+      const startDrag = useCallback((event) => beginDrag(event, dragRef, panelRef), [])
+      const dragMove = useCallback((event) => moveDrag(event, dragRef, panelRef, setPosition), [])
+      const endDrag = useCallback((event) => endDragWith(event, dragRef, () => persist({ position })), [persist, position])
+
+      const onCreate = useCallback(async (request) => {
+        const payload = await api(ROUTES.create, { method: 'POST', body: request }, t)
+        setCreating(false)
+        if (payload.match !== undefined) setSelectedId(payload.match.id)
+        await refresh()
+        return payload.match
+      }, [refresh])
+
+      const onMove = useCallback(async (from, to) => {
+        if (selected === null) return
+        const side = selected.status === 'active' ? selected.turn : null
+        if (side === null) return
+        try {
+          const payload = await api(ROUTES.move, {
+            method: 'POST',
+            body: { matchId: selected.id, side, from, to },
+          }, t)
+          if (payload.match !== undefined) {
+            setMatches((current) => current.map((match) => (match.id === payload.match.id ? payload.match : match)))
+          }
+          setError(null)
+        } catch (failure) {
+          flash(failure instanceof Error ? failure.message : String(failure))
+        }
+      }, [flash, selected])
+
+      const onIllegal = useCallback((candidate) => {
+        flash(`${candidate}: ${t('illegalMove')}`)
+      }, [flash, t])
+
+      const onForget = useCallback(async (matchId) => {
+        try {
+          await api(ROUTES.forget, { method: 'POST', body: { matchId } }, t)
+          setSelectedId(null)
+          await refresh()
+        } catch (failure) {
+          flash(failure instanceof Error ? failure.message : String(failure))
+        }
+      }, [flash, refresh])
+
+      const onAbort = useCallback(async (matchId) => {
+        try {
+          await api(ROUTES.abort, { method: 'POST', body: { matchId } }, t)
+          await refresh()
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        }
+      }, [refresh])
+
+      const onResign = useCallback(async (matchId, side) => {
+        try {
+          await api(ROUTES.resign, { method: 'POST', body: { matchId, side } }, t)
+          await refresh()
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        }
+      }, [refresh])
+
+      const toggleFullscreen = useCallback(() => {
+        setFullscreen((current) => {
+          const next = !current
+          persist({ fullscreen: next })
+          return next
+        })
+      }, [persist])
+
+      /**
+       * Put the window back at its default place.
+       *
+       * A last-resort recovery: if the panel was ever left somewhere unusable
+       * (a stale stored position, a viewport shrink), this restores a known-good
+       * location without needing the title bar, which may be off-screen.
+       */
+      const recentre = useCallback(() => {
+        const node = panelRef.current
+        const width = node?.offsetWidth ?? PANEL_WIDTH
+        const height = node?.offsetHeight ?? PANEL_MIN_HEIGHT
+        const next = defaultPosition(width)
+        setPosition(next)
+        persist({ position: next })
+      }, [persist])
+
+      // Escape leaves immersive mode, and recentres a window that has drifted
+      // out of reach. Bound on the window so it works even when nothing inside
+      // the panel holds focus.
+      useEffect(() => {
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return
+          if (fullscreen) {
+            event.stopPropagation()
+            setFullscreen(false)
+            persist({ fullscreen: false })
+            return
+          }
+          const node = panelRef.current
+          if (node === null) return
+          const rect = node.getBoundingClientRect()
+          const offScreen = rect.top < 0 || rect.left < 0
+            || rect.top > window.innerHeight - 40
+            || rect.left > window.innerWidth - 40
+          if (offScreen) recentre()
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+      }, [fullscreen, persist, recentre])
+
+      const openCatalogOnce = useCallback(async () => {
+        if (catalog !== null) return
+        try {
+          const payload = await api(ROUTES.models, {}, t)
+          setCatalog(payload.catalog ?? null)
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : String(failure))
+        }
+        try {
+          const payload = await api(ROUTES.workspaces, {}, t)
+          setWorkspaces({
+            items: Array.isArray(payload.workspaces) ? payload.workspaces : [],
+            defaultId: payload.defaultId ?? '',
+          })
+        } catch (failure) {
+          setWorkspaces({ items: [], defaultId: '' })
+        }
+      }, [catalog])
+
+      // The sidebar entry owns opening: it flips ARENA_STORE, which this overlay
+      // subscribes to. Opening always starts from the default geometry so a new
+      // look never inherits a previous drag.
+      useEffect(() => {
+        if (!visible) return undefined
+        setPosition(defaultPosition(PANEL_WIDTH))
+        return undefined
+      }, [visible])
+
+      // Closed means nothing is rendered at all. Placed after every hook so the
+      // hook order stays stable across renders; the sidebar entry is the only
+      // way back in, so no launcher is kept on screen.
+      if (!visible) return null
+
+      const panelStyle = fullscreen
+        ? undefined
+        : { left: position.x, top: position.y, position: 'fixed' }
+
+      const matchRow = (match) => h('div', {
+        key: match.id,
+        className: `arena-row${selected !== null && selected.id === match.id ? ' arena-row-active' : ''}`,
+        onClick: () => setSelectedId(match.id),
+        role: 'button',
+        tabIndex: 0,
+      },
+      h('span', {
+        className: `arena-dot arena-dot-${match.status === 'active' ? 'thinking' : match.status === 'finished' ? 'moved' : 'idle'}`,
+      }),
+      h('span', { className: 'arena-grow' },
+        h('div', { className: 'arena-player-name' }, match.players.map((player) => player.name).join(' vs ')),
+        h('div', { className: 'arena-meta' }, describeOutcome(match, t))),
+      match.status === 'active'
+        ? null
+        : h('button', {
+          type: 'button',
+          className: 'arena-icon-btn',
+          title: t('removeMatch'),
+          onClick: (event) => {
+            event.stopPropagation()
+            void onForget(match.id)
+          },
+        }, '×'))
+
+      const matchList = matches.length > 1
+        ? h('div', { className: 'arena-body', style: { paddingBottom: 0 } },
+          h('div', { className: 'arena-rows' }, matches.map(matchRow)))
+        : null
+
+      const emptyState = h('div', { className: 'arena-body' },
+        h('div', { className: 'arena-empty' }, t('noMatches')),
+        h('div', { className: 'arena-btn-row' },
+          h('button', {
+            type: 'button',
+            className: 'arena-btn arena-btn-primary',
+            onClick: () => { setCreating(true); void openCatalogOnce() },
+          }, t('newMatch'))))
+
+      const bodyContent = selected === null
+        ? emptyState
+        : h(MatchView, { view: selected, onMove, onOpenSession, onAbort, onResign, onIllegal, t })
+
+      const inner = loading
+        ? h('div', { className: 'arena-body' }, h('div', { className: 'arena-empty' }, t('loading')))
+        : creating
+          ? h(NewMatchForm, { catalog, workspaces, onCreate, onCancel: () => setCreating(false), t })
+          : h(React.Fragment, null, matchList, bodyContent)
+
+      return h(React.Fragment, null,
+        h(Styles),
+        h('div', {
+          ref: panelRef,
+          className: `arena-root arena-panel${fullscreen ? ' arena-panel-fs' : ''}`,
+          style: panelStyle,
+          role: 'dialog',
+          'aria-label': t('title'),
+        },
+        h('div', {
+          className: `arena-drag${fullscreen ? ' arena-drag-static' : ''}`,
+          onPointerDown: fullscreen ? undefined : startDrag,
+          onPointerMove: fullscreen ? undefined : dragMove,
+          onPointerUp: fullscreen ? undefined : endDrag,
+          onPointerCancel: fullscreen ? undefined : endDrag,
+        },
+        h('span', { className: 'arena-title' }, t('title')),
+        h('div', { className: 'arena-bar-group' },
+        h('button', {
+          type: 'button',
+          className: 'arena-bar-btn arena-bar-primary',
+          title: t('newMatch'),
+          onClick: () => { setCreating(true); void openCatalogOnce() },
+        },
+        h('span', { className: 'arena-bar-glyph', 'aria-hidden': true }, '＋'),
+        h('span', { className: 'arena-bar-label' }, t('newMatch'))),
+        h('button', {
+          type: 'button',
+          className: 'arena-bar-btn',
+          title: fullscreen ? t('exitFullscreen') : t('fullscreen'),
+          'aria-label': fullscreen ? t('exitFullscreen') : t('fullscreen'),
+          onClick: toggleFullscreen,
+        }, h('span', { className: 'arena-bar-glyph', 'aria-hidden': true }, fullscreen ? '⤡' : '⤢')),
+        h('button', {
+          type: 'button',
+          className: 'arena-bar-btn',
+          title: t('close'),
+          'aria-label': t('close'),
+          onClick: () => {
+            // Closing restores the default layout; the sidebar entry is the one
+            // place that reopens it, so no floating launcher is needed.
+            ARENA_STORE.set(false)
+            setFullscreen(false)
+            setPosition(defaultPosition(PANEL_WIDTH))
+          },
+        }, h('span', { className: 'arena-bar-glyph', 'aria-hidden': true }, '✕')))),
+        error === null ? null : h('div', { className: 'arena-toast' }, error),
+        inner))
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* plugin registration                                                 */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * The arena's sidebar glyph: a xiangqi piece.
+     *
+     * A round counter with an inner ring is what the game actually looks like,
+     * and it stays legible at 16-18px. Earlier attempts at drawing a board (a
+     * lattice, palace diagonals, a river band) collapsed into noise at this size
+     * and read as a window or a close button.
+     *
+     * The render size is passed in so the standard and compact styles can match
+     * the host's own footer glyphs (16px) and rail glyphs (18px).
+     */
+    function ArenaGlyph({ size = 16 }) {
+      return h('svg', {
+        viewBox: '0 0 16 16', width: size, height: size,
+        fill: 'none', stroke: 'currentColor', 'stroke-width': 1.2,
+        'aria-hidden': true,
+      },
+      h('circle', { cx: 8, cy: 8, r: 6.2 }),
+      h('circle', { cx: 8, cy: 8, r: 3.3 }))
+    }
+
+    /**
+     * Locate the sidebar's account row: the trigger row inside the settings area.
+     *
+     * The compact entry is portalled beside the account name, matching the
+     * reference plugin. The host renders hashed class names, so the row is found
+     * by substring match and re-checked briefly while the sidebar lays out.
+     */
+    const ACCOUNT_ROW_SELECTOR = '[class*="settingsArea"] [class*="triggerRow"]'
+
+    function findAccountRow() {
+      if (typeof document === 'undefined') return null
+      for (const row of document.querySelectorAll(ACCOUNT_ROW_SELECTOR)) {
+        if (typeof row.getClientRects !== 'function' || row.getClientRects().length > 0) return row
+      }
+      return null
+    }
+
+    /** Track the account row element, retrying briefly after mount. */
+    function useAccountRow(active) {
+      const [row, setRow] = useState(null)
+      useEffect(() => {
+        if (!active) { setRow(null); return undefined }
+        let attempt = 0
+        let timer
+        const probe = () => {
+          const found = findAccountRow()
+          if (found !== null) { setRow(found); return }
+          attempt += 1
+          if (attempt < 40) timer = window.setTimeout(probe, 50)
+        }
+        probe()
+        return () => { if (timer !== undefined) window.clearTimeout(timer) }
+      }, [active])
+      return row
+    }
+
+    /**
+     * The sidebar entry that opens and closes the arena.
+     *
+     * Standard: a labelled row in the sidebar footer, matching the host's own
+     * footer actions. Compact: the same button portalled into the account row on
+     * the right, which is where the reference plugin puts its compact entry, so
+     * the icon sits with the other small controls instead of alone in the lane.
+     */
+    function ArenaDockButton({ wide, t }) {
+      const [, forceRender] = useState(0)
+      const open = ARENA_STORE.get()
+      const compact = ARENA_STORE.getEntryStyle() === ENTRY_STYLE.compact
+      useEffect(() => ARENA_STORE.subscribe(() => forceRender((value) => value + 1)), [])
+      const onToggle = useCallback(() => ARENA_STORE.toggle(), [])
+      const label = open ? t('dockClose') : t('dockOpen')
+      const accountRow = useAccountRow(compact)
+
+      if (compact) {
+        // Wait for the row: rendering a stray icon in the footer lane first would
+        // make it jump across the sidebar once the portal target appears.
+        if (accountRow === null) return h(React.Fragment, null, h(Styles))
+        return h(React.Fragment, null,
+          h(Styles),
+          ReactDOM.createPortal(
+            h('div', { className: 'arena-account-entry' },
+              h('button', {
+                type: 'button',
+                className: 'arena-account-button',
+                onClick: onToggle,
+                title: label,
+                'aria-label': label,
+                'aria-pressed': open,
+              }, h('span', { className: 'arena-account-glyph' }, h(ArenaGlyph, { size: 18 })))),
+            accountRow,
+          ))
+      }
+
+      // Standard: a labelled row, or the icon alone when the sidebar is a rail.
+      return h(React.Fragment, null,
+        h(Styles),
+        h('div', { className: wide ? 'arena-dock-entry arena-dock-wide' : 'arena-dock-entry' },
+          h('button', {
+            type: 'button',
+            className: 'arena-dock-button',
+            onClick: onToggle,
+            title: label,
+            'aria-label': label,
+            'aria-pressed': open,
+          },
+          h('span', { className: 'arena-dock-glyph' }, h(ArenaGlyph, { size: 16 })),
+          wide ? h('span', { className: 'arena-dock-label' }, t('title')) : null)))
+    }
+
+    /**
+     * The plugin page's own configuration block.
+     *
+     * Registered on `plugins.bundle.config` so it renders on this bundle's page.
+     * Mirrors the reference plugin's approach: a radiogroup of plain buttons
+     * rather than a host component, so it needs no extra package at runtime.
+     */
+    /**
+     * Prompt configuration, rendered inside the plugin page.
+     *
+     * Reads and writes through the Host, because the prompt is composed there.
+     * The protected footer is shown read-only: it is appended at send time and
+     * cannot be removed, so a custom template can never stall a match.
+     */
+    function ArenaPromptSettings({ t }) {
+      const [draft, setDraft] = useState(null)
+      const [remote, setRemote] = useState(null)
+      const [status, setStatus] = useState(null)
+      const [preview, setPreview] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const personaRef = useRef(null)
+      const turnRef = useRef(null)
+
+      const adopt = useCallback((payload) => {
+        setRemote(payload)
+        setDraft({
+          preset: payload.prompts.preset,
+          lang: payload.prompts.lang,
+          persona: payload.prompts.persona,
+          turn: payload.prompts.turn,
+        })
+      }, [])
+
+      useEffect(() => {
+        let alive = true
+        void api(ROUTES.prompts, {}, t).then((payload) => {
+          if (alive) adopt(payload)
+        }).catch((error) => {
+          if (alive) setStatus({ kind: 'error', text: errorTextOf(error, t) })
+        })
+        return () => { alive = false }
+      }, [adopt, t])
+
+      const edit = (field, value) => {
+        setPreview(null)
+        setDraft((current) => (current === null ? current : { ...current, [field]: value, preset: 'custom' }))
+      }
+
+      /** Insert a placeholder where the caret is, or append it. */
+      const insert = (token, ref) => {
+        const node = ref.current
+        const field = ref === personaRef ? 'persona' : 'turn'
+        setDraft((current) => {
+          if (current === null) return current
+          const text = current[field]
+          const at = node === null || node === undefined ? text.length : node.selectionStart ?? text.length
+          const next = `${text.slice(0, at)}${token}${text.slice(at)}`
+          return { ...current, [field]: next, preset: 'custom' }
+        })
+        setPreview(null)
+      }
+
+      const usePreset = (preset) => {
+        const builtin = remote?.builtins?.[preset]
+        if (builtin === undefined) return
+        setPreview(null)
+        setDraft({ preset, footerLang: preset, persona: builtin.persona, turn: builtin.turn })
+        setStatus(null)
+      }
+
+      const save = async () => {
+        if (draft === null) return
+        setBusy(true)
+        setStatus(null)
+        try {
+          const payload = await api(ROUTES.prompts, { method: 'POST', body: draft }, t)
+          adopt(payload)
+          setStatus({ kind: 'ok', text: t('promptSaved') })
+        } catch (error) {
+          setStatus({ kind: 'error', text: errorTextOf(error, t) })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const restore = async () => {
+        setBusy(true)
+        setStatus(null)
+        try {
+          const payload = await api(ROUTES.promptsReset, { method: 'POST', body: { preset: 'zh' } }, t)
+          adopt(payload)
+          setStatus({ kind: 'ok', text: t('promptReset') })
+        } catch (error) {
+          setStatus({ kind: 'error', text: errorTextOf(error, t) })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const showPreview = async () => {
+        if (draft === null) return
+        setBusy(true)
+        setStatus(null)
+        try {
+          setPreview(await api(ROUTES.promptsPreview, { method: 'POST', body: draft }, t))
+        } catch (error) {
+          setStatus({ kind: 'error', text: errorTextOf(error, t) })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      if (draft === null || remote === null) {
+        return h(React.Fragment, null, h(Styles),
+          h('div', { className: 'arena-setting arena-setting-stack' },
+            h('div', { className: 'arena-setting-copy' },
+              h('strong', null, t('promptTitle')),
+              h('p', null, status?.kind === 'error' ? status.text : t('loading')))))
+      }
+
+      const presetChoices = [
+        { value: 'zh', label: t('promptPresetZh') },
+        { value: 'en', label: t('promptPresetEn') },
+        { value: 'custom', label: t('promptPresetCustom') },
+      ]
+      const footerLangChoices = [
+        { value: 'zh', label: t('promptFooterZh') },
+        { value: 'en', label: t('promptFooterEn') },
+      ]
+      const missingTurn = remote.inspection?.turn?.missing ?? []
+
+      return h(React.Fragment, null,
+        h(Styles),
+        h('div', { className: 'arena-setting arena-setting-stack' },
+          h('div', { className: 'arena-setting-head' },
+            h('div', { className: 'arena-setting-copy' },
+              h('strong', null, t('promptTitle')),
+              h('p', null, t('promptHint'))),
+            h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('promptTitle') },
+              presetChoices.map((choice) => h('button', {
+                key: choice.value,
+                type: 'button',
+                role: 'radio',
+                'aria-checked': draft.preset === choice.value,
+                disabled: choice.value === 'custom',
+                className: draft.preset === choice.value
+                  ? 'arena-setting-choice isSelected'
+                  : 'arena-setting-choice',
+                onClick: () => { if (choice.value !== 'custom') usePreset(choice.value) },
+              }, choice.label)))),
+
+          h('label', { className: 'arena-setting-field' },
+            h('span', { className: 'arena-setting-label' },
+              t('promptPersona'),
+              h('em', null, t('promptPersonaNote'))),
+            h('textarea', {
+              ref: personaRef,
+              className: 'arena-setting-textarea',
+              rows: 6,
+              spellCheck: false,
+              value: draft.persona,
+              onChange: (event) => edit('persona', event.target.value),
+            })),
+
+          h('label', { className: 'arena-setting-field' },
+            h('span', { className: 'arena-setting-label' },
+              t('promptTurn'),
+              h('em', null, t('promptTurnNote'))),
+            h('textarea', {
+              ref: turnRef,
+              className: 'arena-setting-textarea',
+              rows: 10,
+              spellCheck: false,
+              value: draft.turn,
+              onChange: (event) => edit('turn', event.target.value),
+            })),
+
+          h('div', { className: 'arena-setting-field' },
+            h('span', { className: 'arena-setting-label' }, t('promptPlaceholders')),
+            h('div', { className: 'arena-setting-tokens' },
+              (remote.placeholders ?? []).map((entry) => h('button', {
+                key: entry.token,
+                type: 'button',
+                className: 'arena-setting-token',
+                title: entry.zh,
+                onClick: () => insert(entry.token, turnRef),
+              }, entry.token)))),
+
+          missingTurn.length === 0 ? null : h('p', { className: 'arena-setting-warn' },
+            `${t('promptMissingHint')} ${missingTurn.join(' ')}`),
+
+          h('div', { className: 'arena-setting-field' },
+            h('div', { className: 'arena-setting-head' },
+              h('span', { className: 'arena-setting-label' }, t('promptFooter')),
+              h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('promptFooter') },
+                footerLangChoices.map((choice) => h('button', {
+                  key: choice.value,
+                  type: 'button',
+                  role: 'radio',
+                  'aria-checked': draft.lang === choice.value,
+                  className: draft.lang === choice.value
+                    ? 'arena-setting-choice isSelected'
+                    : 'arena-setting-choice',
+                  onClick: () => setDraft((current) => ({ ...current, lang: choice.value })),
+                }, choice.label)))),
+            h('pre', { className: 'arena-setting-readonly' }, remote.footer?.[draft.lang] ?? '')),
+
+          preview === null ? null : h('div', { className: 'arena-setting-field' },
+            h('span', { className: 'arena-setting-label' }, t('promptPreviewTitle')),
+            h('pre', { className: 'arena-setting-readonly arena-setting-preview' }, preview.turn)),
+
+          status === null ? null : h('p', {
+            className: status.kind === 'error' ? 'arena-setting-warn' : 'arena-setting-ok',
+          }, status.text),
+
+          h('div', { className: 'arena-setting-actions' },
+            h('button', {
+              type: 'button',
+              className: 'arena-setting-btn',
+              disabled: busy,
+              onClick: () => void showPreview(),
+            }, t('promptPreview')),
+            h('span', { className: 'arena-grow' }),
+            h('button', {
+              type: 'button',
+              className: 'arena-setting-btn',
+              disabled: busy,
+              onClick: () => void restore(),
+            }, t('promptRestore')),
+            h('button', {
+              type: 'button',
+              className: 'arena-setting-btn arena-setting-primary',
+              disabled: busy,
+              onClick: () => void save(),
+            }, t('promptSave')))))
+    }
+
+    /**
+     * Localized names for the presets this deployment ships.
+     *
+     * The preset declarations carry ids only, so the roster reports `standard`,
+     * `minimal`, … as the display name. A preset we do not know keeps whatever the
+     * host published, and one with no name at all still shows its id.
+     */
+    const PRESET_LABELS = {
+      standard: 'presetNameStandard',
+      minimal: 'presetNameMinimal',
+      ptc: 'presetNamePtc',
+      cordis: 'presetNameCordis',
+    }
+
+    /**
+     * Arena-wide agent preset chooser.
+     *
+     * The roster comes from the deployment, so the list always reflects what is
+     * actually installable. A preset that failed to activate is shown disabled:
+     * choosing it there would kill a match at creation.
+     */
+    function ArenaPresetPicker({ t }) {
+      const [state, setState] = useState(null)
+      const [status, setStatus] = useState(null)
+      const [busy, setBusy] = useState(false)
+
+      useEffect(() => {
+        let alive = true
+        void api(ROUTES.agentPreset, {}, t).then((payload) => {
+          if (alive) setState(payload)
+        }).catch((error) => {
+          if (alive) setStatus({ kind: 'error', text: errorTextOf(error, t) })
+        })
+        return () => { alive = false }
+      }, [t])
+
+      const choose = async (agentPreset) => {
+        setBusy(true)
+        setStatus(null)
+        try {
+          setState(await api(ROUTES.agentPreset, { method: 'POST', body: { agentPreset } }, t))
+          setStatus({ kind: 'ok', text: t('presetSaved') })
+        } catch (error) {
+          setStatus({ kind: 'error', text: errorTextOf(error, t) })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      if (state === null) {
+        return h(React.Fragment, null, h(Styles),
+          h('div', { className: 'arena-setting arena-setting-stack' },
+            h('div', { className: 'arena-setting-copy' },
+              h('strong', null, t('presetTitle')),
+              h('p', null, status?.kind === 'error' ? status.text : t('loading')))))
+      }
+
+      const presets = state.presets ?? []
+      const choices = [
+        { id: null, label: t('presetFollow'), hint: null, disabled: false },
+        ...presets.map((preset) => ({
+          id: preset.id,
+          // Prefer a translated name; unknown presets keep the host's own label.
+          label: PRESET_LABELS[preset.id] === undefined
+            ? preset.name
+            : t(PRESET_LABELS[preset.id]),
+          hint: preset.description,
+          disabled: preset.broken !== null,
+        })),
+      ]
+
+      return h(React.Fragment, null,
+        h(Styles),
+        h('div', { className: 'arena-setting arena-setting-stack' },
+          h('div', { className: 'arena-setting-copy' },
+            h('strong', null, t('presetTitle')),
+            h('p', null, t('presetHint'))),
+          presets.length === 0
+            ? h('p', { className: 'arena-setting-warn' },
+              (state.failures ?? []).length > 0
+                // A failed roster read is not "no presets": say which so it can be fixed.
+                ? `${t('presetReadFailed')} ${state.failures.map((failure) => failure.message).join('; ')}`
+                : t('presetEmpty'))
+            : h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('presetTitle') },
+              choices.map((choice) => h('button', {
+                key: choice.id ?? 'follow',
+                type: 'button',
+                role: 'radio',
+                'aria-checked': (state.selected ?? null) === choice.id,
+                disabled: busy || choice.disabled,
+                title: choice.hint === null ? undefined : choice.hint,
+                className: (state.selected ?? null) === choice.id
+                  ? 'arena-setting-choice isSelected'
+                  : 'arena-setting-choice',
+                onClick: () => { void choose(choice.id) },
+              }, choice.disabled ? `${choice.label} · ${t('presetBroken')}` : choice.label))),
+          status === null ? null : h('p', {
+            className: status.kind === 'error' ? 'arena-setting-warn' : 'arena-setting-ok',
+          }, status.text)))
+    }
+
+    function ArenaPluginOptions({ t }) {
+      const [, forceRender] = useState(0)
+      useEffect(() => ARENA_STORE.subscribe(() => forceRender((value) => value + 1)), [])
+      const current = ARENA_STORE.getEntryStyle()
+      const choices = [
+        { value: ENTRY_STYLE.standard, label: t('entryStandard') },
+        { value: ENTRY_STYLE.compact, label: t('entryCompact') },
+      ]
+      return h(React.Fragment, null,
+        h(Styles),
+        h('div', { className: 'arena-setting' },
+          h('div', { className: 'arena-setting-copy' },
+            h('strong', null, t('entryStyleTitle')),
+            h('p', null, t('entryStyleHint'))),
+          h('div', {
+            className: 'arena-setting-choices',
+            role: 'radiogroup',
+            'aria-label': t('entryStyleTitle'),
+          },
+          choices.map((choice) => h('button', {
+            key: choice.value,
+            type: 'button',
+            role: 'radio',
+            'aria-checked': current === choice.value,
+            className: current === choice.value ? 'arena-setting-choice isSelected' : 'arena-setting-choice',
+            onClick: () => ARENA_STORE.setEntryStyle(choice.value),
+          }, choice.label)))),
+        h(ArenaPresetPicker, { t }),
+        h(ArenaPromptSettings, { t }))
+    }
+
+    return {
+      inject: ['slots', 'locale', 'uiWorkspace'],
+      apply(ctx) {
+        ctx.effect(
+          () => ctx.locale.register(NS, { en: DICT.en, zh: DICT.zh }),
+          'dsh-arena: dictionaries',
+        )
+
+        /** Open a player's own session as a normal conversation. */
+        const onOpenSession = (sessionId) => {
+          try {
+            ctx.uiWorkspace.openSession(sessionId)
+          } catch (failure) {
+            console.warn('[dsh-arena] could not open the player session', failure)
+          }
+        }
+
+        // The one fixed place the arena is opened from, beside the sidebar's foot
+        // actions. A sidebar entry here never drifts, cannot be dragged out of
+        // reach, and replaces the floating launcher that was easy to lose.
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'dsh-arena',
+          order: 20,
+          locale: NS,
+        }, ArenaDockButton))
+
+        // This bundle's own configuration, rendered on its page in the plugin
+        // manager. The key is the package name.
+        ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config',
+          key: 'dsh-arena',
+          locale: NS,
+        }, ArenaPluginOptions))
+
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'dsh-arena',
+          order: 40,
+          locale: NS,
+        }, ({ t }) => h(ArenaWindow, { onOpenSession, t })))
+      },
+    }
+  },
+})

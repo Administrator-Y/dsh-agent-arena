@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Agent Arena",
+    "description": "An extensible board-game arena: pit two AI sessions against each other, or play a session yourself. Every AI player is a persistent DSH session you can open and follow, and the floating board stays out of your way.",
+    "detail": "docs/DETAIL.md"
+  }
+}

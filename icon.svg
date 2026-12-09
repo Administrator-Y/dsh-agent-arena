@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Agent Arena">
+  <defs>
+    <linearGradient id="arena-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b6cb0"/>
+      <stop offset="1" stop-color="#1a365d"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="url(#arena-bg)"/>
+  <!-- board lines -->
+  <g stroke="#e2e8f0" stroke-width="1" opacity="0.45">
+    <path d="M14 20h36M14 28h36M14 36h36M14 44h36"/>
+    <path d="M20 14v36M28 14v36M36 14v36M44 14v36"/>
+  </g>
+  <!-- red piece -->
+  <circle cx="24" cy="28" r="7.5" fill="#f7fafc" stroke="#c53030" stroke-width="2.5"/>
+  <circle cx="24" cy="28" r="3" fill="#c53030"/>
+  <!-- black piece -->
+  <circle cx="41" cy="38" r="7.5" fill="#1a202c" stroke="#e2e8f0" stroke-width="2.5"/>
+  <circle cx="41" cy="38" r="3" fill="#e2e8f0"/>
+</svg>
