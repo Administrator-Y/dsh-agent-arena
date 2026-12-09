@@ -1757,23 +1757,30 @@ window.__ModuleLoader__.load({
     }
 
     /* Last-move markers sit under the pieces. */
+    /* 朱砂: the origin is a quiet ring, the destination a filled seal-print.
+       Neither may be drawn with a border-radius. A board cell is 9:10, so a radius
+       on it produces a capsule or a rounded square rather than a ring -- the same
+       trap the counters fell into. A circle-closest-side gradient is a true
+       circle sized to the shorter side, whatever the cell's aspect ratio is. */
     .arena-mark { position: absolute; pointer-events: none; }
     .arena-mark::after {
-      content: ''; position: absolute; inset: 18%;
-      border-radius: 6px;
+      content: ''; position: absolute; inset: 0;
+      background-repeat: no-repeat;
+      background-position: center;
     }
-    /* 朱砂: the origin is a quiet ring, the destination is a filled seal-print.
-       Ink-blue here read as a UI selection state rather than as a move. */
     .arena-mark-from::after {
-      border-radius: 999px; inset: 24%;
-      box-shadow: inset 0 0 0 2px rgba(176, 52, 44, .45);
+      background-image: radial-gradient(circle closest-side at 50% 50%,
+        transparent 0 74%,
+        rgba(176, 52, 44, .45) 74%,
+        rgba(176, 52, 44, .45) 80%,
+        transparent 80%);
     }
     .arena-mark-to::after {
-      border-radius: 999px; inset: 6%;
-      background: radial-gradient(circle, rgba(176, 52, 44, .30), rgba(176, 52, 44, .08) 70%, transparent 78%);
-      box-shadow:
-        inset 0 0 0 2px rgba(176, 52, 44, .72),
-        0 0 10px rgba(176, 52, 44, .28);
+      background-image: radial-gradient(circle closest-side at 50% 50%,
+        rgba(176, 52, 44, .16) 0 72%,
+        rgba(176, 52, 44, .30) 72% 78%,
+        rgba(176, 52, 44, .85) 78% 84%,
+        transparent 84%);
     }
 
     /* ---- squares and pieces ---- */
