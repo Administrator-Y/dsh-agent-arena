@@ -147,6 +147,9 @@ window.__ModuleLoader__.load({
         presetSaved: 'Saved. Applies to new matches.',
         presetEmpty: 'This deployment offers no presets.',
         presetReadFailed: 'Could not read the preset roster:',
+        matchListTitle: 'Matches',
+        dismissHint: 'Click anywhere to dismiss',
+        matchesEmpty: 'No matches yet.',
         presetNameStandard: 'Standard',
         presetNameMinimal: 'Minimal',
         presetNamePtc: 'PTC',
@@ -277,6 +280,9 @@ window.__ModuleLoader__.load({
         presetSaved: '已保存，新对局生效。',
         presetEmpty: '此部署没有提供可选预设。',
         presetReadFailed: '无法读取预设列表：',
+        matchListTitle: '对局记录',
+        dismissHint: '点击任意处关闭',
+        matchesEmpty: '还没有对局。',
         presetNameStandard: '标准模式',
         presetNameMinimal: '极简模式',
         presetNamePtc: 'PTC 模式',
@@ -1122,18 +1128,17 @@ window.__ModuleLoader__.load({
       gap: 10px;
       overflow: hidden;
       min-height: 0;
-      /* ONE computed size drives the board. Deriving it through nested flex/grid
-         percentages kept collapsing to content size (the board rendered at 460px
-         with 43% of the viewport empty above it), so the height is written here
-         as arithmetic against the viewport and the known chrome. */
-      --fs-board-h: calc(
-        100vh - var(--dsh-frame-top-clearance, 0px)
-        - (var(--fs-gutter) * 2)   /* body padding */
-        - 10px                     /* body gap */
-        - 88px                     /* match list (capped) */
-        - 10px                     /* gap under the list */
-        - 60px                     /* result banner */
-        - 10px                     /* gap under the banner */
+      /* ONE computed size drives the board, and it depends on the WINDOW only.
+         Everything that used to sit above the board -- the match list, the result
+         banner -- now floats over it, so no content can shrink or grow the board
+         and there is nothing left to guess. In particular there are no per-element
+         deductions: those were wrong the moment a list or a banner was absent,
+         which left the board short with dead space underneath.
+         The second term caps the height so board + side column always fit
+         horizontally: 40px body padding + 24px column gap + 300px of side column. */
+      --fs-board-h: min(
+        calc(100vh - var(--dsh-frame-top-clearance, 0px) - (var(--fs-gutter) * 2)),
+        calc((100vw - 40px - 24px - 300px) * 10 / 9)
       );
     }
     /* Grid, so the two columns cannot overlap; the tracks are sized from the
@@ -1141,9 +1146,14 @@ window.__ModuleLoader__.load({
     .arena-panel-fs .arena-main {
       display: grid;
       --fs-board-w: calc(var(--fs-board-h) * 0.9);
-      grid-template-columns: var(--fs-board-w) minmax(300px, 560px);
+      grid-template-columns: var(--fs-board-w) minmax(300px, 1fr);
       grid-template-rows: var(--fs-board-h);
       column-gap: 24px;
+      /* Centre the pair, but never let the side column run past a readable
+         measure; the extra width stays as symmetric margin. */
+      max-width: calc(var(--fs-board-w) + 24px + 560px);
+      margin-inline: auto;
+      width: 100%;
       justify-content: center;
       align-content: start;
       min-height: 0;
@@ -1157,6 +1167,14 @@ window.__ModuleLoader__.load({
       overflow: hidden;
       --sq: calc(var(--fs-board-h) / 10);
     }
+    /* The stage is the board's footprint plus anything that floats over it. */
+    .arena-board-stage { position: relative; }
+    .arena-panel-fs .arena-board-stage {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+    }
+    .arena-panel-fs .arena-board-stage > .arena-board-wrap { width: 100%; }
     .arena-panel-fs .arena-board-shell {
       width: var(--fs-board-w);
       height: var(--fs-board-h);
@@ -1746,6 +1764,73 @@ window.__ModuleLoader__.load({
     /* A board cell is 1/9 wide by 1/10 tall, so it is not square. A piece sized
        with a percentage width plus aspect-ratio inherits that skew and renders as
        an ellipse. Sizing from one dimension keeps it a true circle. */
+    /* ---- overlays that float over the board ---------------------------------
+       The result notice and the match list live here. Both replace the board
+       visually, so neither may participate in layout: the board must measure the
+       same whether a panel is open or not. */
+    .arena-overlay {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      padding: 14px;
+      border-radius: 8px;
+      /* Paper, not glass: a warm wash that reads as a sheet laid over the board. */
+      background:
+        radial-gradient(120% 80% at 50% 0%, rgba(255, 253, 246, .93), rgba(243, 233, 214, .9));
+      backdrop-filter: blur(2px);
+      box-shadow: inset 0 0 0 1px rgba(150, 120, 70, .22);
+      z-index: 40;
+      cursor: pointer;
+      animation: arena-overlay-in 170ms cubic-bezier(.2, .8, .3, 1);
+    }
+    @keyframes arena-overlay-in {
+      from { opacity: 0; transform: scale(.985); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .arena-overlay-card {
+      max-width: 100%; max-height: 100%; overflow: auto;
+      display: flex; flex-direction: column; gap: 8px;
+      cursor: default;
+    }
+    .arena-overlay-hint {
+      font-size: 11px; letter-spacing: .04em; text-align: center;
+      color: var(--ink-soft);
+    }
+    /* The result notice is the prize of the whole window: give it presence. */
+    .arena-overlay-result .arena-overlay-card {
+      min-width: min(320px, 100%);
+      padding: 18px 20px 14px;
+      border-radius: 12px;
+      background: linear-gradient(180deg, var(--paper-raise), rgba(250, 243, 229, .96));
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, .95) inset,
+        0 3px 10px rgba(88, 62, 28, .14),
+        0 22px 48px -18px rgba(88, 62, 28, .42);
+      border: 1px solid var(--rule);
+    }
+    .arena-overlay-result .arena-result {
+      border: none; background: none; padding: 0; gap: 12px;
+    }
+    .arena-overlay-result .arena-result-trophy { font-size: 30px; }
+    .arena-overlay-result .arena-result-title { font-size: 20px; letter-spacing: .04em; }
+    .arena-overlay-result .arena-result-reason { font-size: 12px; }
+    /* The match list keeps its rows reachable without stretching the board. */
+    .arena-matches-card {
+      width: min(520px, 100%);
+      padding: 12px;
+      border-radius: 12px;
+      background: linear-gradient(180deg, var(--paper-raise), rgba(250, 243, 229, .96));
+      border: 1px solid var(--rule);
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, .95) inset,
+        0 3px 10px rgba(88, 62, 28, .14),
+        0 22px 48px -18px rgba(88, 62, 28, .42);
+    }
+    .arena-matches-card .arena-card-head { margin-bottom: 8px; }
+    .arena-matches-card .arena-rows {
+      max-height: min(52vh, 380px);
+      gap: 6px;
+    }
+
     /* ---- captured material ---------------------------------------------------
        Small discs under a player's model line: how much that side has taken. */
     .arena-tray {
@@ -2479,10 +2564,20 @@ window.__ModuleLoader__.load({
       return { board, lastMove }
     }
 
-    function MatchView({ view, onMove, onOpenSession, onAbort, onResign, onIllegal, t }) {
+    function MatchView({
+      view, onMove, onOpenSession, onAbort, onResign, onIllegal, t,
+      onOpenMatches, boardOverlay, matchCount,
+    }) {
       const sides = humanSides(view)
       const humanTurn = view.status === 'active' && sides.includes(view.turn)
       const [previewSeq, setPreviewSeq] = useState(null)
+      // The outcome is a notice, not furniture. It sits over the board until the
+      // spectator acknowledges it, and that acknowledgement belongs to THIS match:
+      // switching matches brings the notice back for the newly shown one.
+      const [resultClosed, setResultClosed] = useState(null)
+      useEffect(() => {
+        setResultClosed(null)
+      }, [view.id])
       // A new position invalidates a preview, so the board never shows a stale
       // historical frame while the live game moves on.
       useEffect(() => {
@@ -2517,6 +2612,22 @@ window.__ModuleLoader__.load({
         ? (humanTurn ? t('yourTurn') : t('waiting'))
         : view.status === 'finished' ? describeOutcome(view, t) : t('aborted')
 
+      const resultOverlay = view.status === 'finished' && view.result !== null && resultClosed !== view.id
+        ? h('div', {
+          className: 'arena-overlay arena-overlay-result',
+          role: 'button',
+          tabIndex: 0,
+          title: t('dismissHint'),
+          onClick: () => setResultClosed(view.id),
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' || event.key === ' ') setResultClosed(view.id)
+          },
+        },
+        h('div', { className: 'arena-overlay-card' },
+          h(ResultBanner, { view, t }),
+          h('div', { className: 'arena-overlay-hint' }, t('dismissHint'))))
+        : null
+
       // The turn strip lives above the board in the window, but immersive mode
       // hides it to give the board the height. Render it in the side column
       // instead so the information is never lost.
@@ -2525,12 +2636,12 @@ window.__ModuleLoader__.load({
         h('span', { className: 'arena-badge' }, hint))
 
       return h('div', { className: 'arena-body' },
-        h(ResultBanner, { view, t }),
         h('div', { className: 'arena-status arena-status-wide' },
           h('span', null, headline),
           h('span', { className: 'arena-badge' }, hint)),
         h('div', { className: 'arena-main' },
           h('div', { className: 'arena-board-col' },
+            h('div', { className: 'arena-board-stage' },
             h(Board, {
               board: shownBoard,
               legalMoves: view.legalMoves,
@@ -2546,6 +2657,8 @@ window.__ModuleLoader__.load({
               // be in check at a time.
               checkSide: (view.players ?? []).find((player) => player.inCheck === true)?.side ?? null,
             }),
+            resultOverlay,
+            boardOverlay === undefined ? null : boardOverlay),
             h('div', { className: 'arena-meta arena-legend', style: { textAlign: 'center' } }, t('boardLegend'))),
           h('div', { className: 'arena-side' },
             statusStrip,
@@ -2563,6 +2676,15 @@ window.__ModuleLoader__.load({
               previewSeq,
             }),
             h('div', { className: 'arena-btn-row' },
+              onOpenMatches === undefined
+                ? null
+                : h('button', {
+                  type: 'button',
+                  className: 'arena-btn',
+                  onClick: onOpenMatches,
+                }, matchCount === undefined || matchCount === null || matchCount < 2
+                  ? t('matchListTitle')
+                  : `${t('matchListTitle')} · ${matchCount}`),
               view.status === 'active'
                 ? h('button', {
                   type: 'button',
@@ -2630,6 +2752,10 @@ window.__ModuleLoader__.load({
       const [workspaces, setWorkspaces] = useState(null)
       const [error, setError] = useState(null)
       const [loading, setLoading] = useState(true)
+      // Which panel is covering the board, if any. Nothing in the layout depends
+      // on it: the panels float over the board precisely so the board never
+      // changes size when one opens.
+      const [boardPanel, setBoardPanel] = useState(null)
 
       /** Show a transient message in the window's toast strip. */
       const flash = useCallback((message) => {
@@ -2853,14 +2979,32 @@ window.__ModuleLoader__.load({
 
       const panelStyle = fullscreen
         ? undefined
-        : { left: position.x, top: position.y, position: 'fixed' }
+        : {
+          left: position.x,
+          top: position.y,
+          position: 'fixed',
+          // The stylesheet caps the panel at (100vh - 40px), which measures the
+          // viewport and ignores where the panel actually starts. A long match --
+          // more than a couple of entries in the list, or a tall side column --
+          // therefore pushed the bottom of the board past the screen edge. The cap
+          // here is the space actually left below the title bar.
+          maxHeight: `calc(100vh - ${position.y}px - 16px)`,
+        }
 
-      const matchRow = (match) => h('div', {
+      const matchRow = (match, onPicked) => h('div', {
         key: match.id,
         className: `arena-row${selected !== null && selected.id === match.id ? ' arena-row-active' : ''}`,
-        onClick: () => setSelectedId(match.id),
+        onClick: () => {
+          setSelectedId(match.id)
+          if (onPicked !== undefined) onPicked()
+        },
         role: 'button',
         tabIndex: 0,
+        onKeyDown: (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          setSelectedId(match.id)
+          if (onPicked !== undefined) onPicked()
+        },
       },
       h('span', {
         className: `arena-dot arena-dot-${match.status === 'active' ? 'thinking' : match.status === 'finished' ? 'moved' : 'idle'}`,
@@ -2880,10 +3024,37 @@ window.__ModuleLoader__.load({
           },
         }, '×'))
 
-      const matchList = matches.length > 1
-        ? h('div', { className: 'arena-body', style: { paddingBottom: 0 } },
-          h('div', { className: 'arena-rows' }, matches.map(matchRow)))
-        : null
+      /**
+       * The match list, drawn over the board instead of above it.
+       *
+       * In flow it cost a fixed strip of board height, and that strip had to be
+       * guessed whether or not any list was showing. Floating it removes the
+       * guess entirely.
+       */
+      const matchesOverlay = boardPanel !== 'matches'
+        ? null
+        : h('div', {
+          className: 'arena-overlay arena-overlay-panel',
+          role: 'button',
+          tabIndex: 0,
+          title: t('dismissHint'),
+          onClick: () => setBoardPanel(null),
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' || event.key === ' ') setBoardPanel(null)
+          },
+        },
+        h('div', {
+          className: 'arena-overlay-card arena-matches-card',
+          onClick: (event) => event.stopPropagation(),
+          role: 'presentation',
+        },
+        h('div', { className: 'arena-card-head' },
+          h('span', { className: 'arena-player-name' }, t('matchListTitle')),
+          h('span', { className: 'arena-badge' }, String(matches.length))),
+        matches.length === 0
+          ? h('div', { className: 'arena-meta' }, t('matchesEmpty'))
+          : h('div', { className: 'arena-rows' },
+            matches.map((match) => matchRow(match, () => setBoardPanel(null))))))
 
       const emptyState = h('div', { className: 'arena-body' },
         h('div', { className: 'arena-empty' }, t('noMatches')),
@@ -2891,18 +3062,31 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button',
             className: 'arena-btn arena-btn-primary',
-            onClick: () => { setCreating(true); void openCatalogOnce() },
+            onClick: () => { setCreating(true); setBoardPanel(null); void openCatalogOnce() },
           }, t('newMatch'))))
 
       const bodyContent = selected === null
         ? emptyState
-        : h(MatchView, { view: selected, onMove, onOpenSession, onAbort, onResign, onIllegal, t })
+        : h(MatchView, {
+          view: selected,
+          onMove,
+          onOpenSession,
+          onAbort,
+          onResign,
+          onIllegal,
+          t,
+          // The board is the only place a panel may cover, so MatchView owns the
+          // slot and the window only supplies its contents.
+          onOpenMatches: () => setBoardPanel('matches'),
+          boardOverlay: matchesOverlay,
+          matchCount: matches.length,
+        })
 
       const inner = loading
         ? h('div', { className: 'arena-body' }, h('div', { className: 'arena-empty' }, t('loading')))
         : creating
           ? h(NewMatchForm, { catalog, workspaces, onCreate, onCancel: () => setCreating(false), t })
-          : h(React.Fragment, null, matchList, bodyContent)
+          : bodyContent
 
       return h(React.Fragment, null,
         h(Styles),
@@ -2926,7 +3110,7 @@ window.__ModuleLoader__.load({
           type: 'button',
           className: 'arena-bar-btn arena-bar-primary',
           title: t('newMatch'),
-          onClick: () => { setCreating(true); void openCatalogOnce() },
+          onClick: () => { setCreating(true); setBoardPanel(null); void openCatalogOnce() },
         },
         h('span', { className: 'arena-bar-glyph', 'aria-hidden': true }, '＋'),
         h('span', { className: 'arena-bar-label' }, t('newMatch'))),
