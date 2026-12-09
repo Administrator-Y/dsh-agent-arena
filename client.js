@@ -1180,7 +1180,13 @@ window.__ModuleLoader__.load({
       height: var(--fs-board-h);
       flex: 0 0 auto;
     }
-    .arena-panel-fs .arena-board { height: 100%; width: 100%; }
+    .arena-panel-fs .arena-board {
+      height: 100%; width: 100%;
+      /* Must outrank the base arena-board rule, which derives --sq from the
+         WINDOWED board size: in immersive mode that left the pieces at 40% of a
+         cell instead of 82%. */
+      --sq: calc(var(--fs-board-h) / 10);
+    }
     .arena-panel-fs .arena-board-wrap { height: 100%; min-height: 0; }
     /* The side column fills its own track. */
     .arena-panel-fs .arena-side {
@@ -1190,6 +1196,11 @@ window.__ModuleLoader__.load({
       overflow: auto;
       gap: 10px;
       font-size: clamp(13px, 1.05vh + 8px, 18px);
+      /* The immersive toolbar floats over the top-right corner, which is exactly
+         where this column starts: without this inset it covered the turn strip.
+         border-box keeps the inset inside the board's height. */
+      box-sizing: border-box;
+      padding-top: 46px;
     }
     .arena-panel-fs .arena-player-name { font-size: 1.15em; }
     .arena-panel-fs .arena-meta { font-size: 0.92em; }
@@ -1887,11 +1898,11 @@ window.__ModuleLoader__.load({
         radial-gradient(circle at 34% 26%, #fffaf2 0%, #f8e6cd 40%, #eed3ae 72%, #ddbb90 100%);
       color: #9e1f1b;
       box-shadow:
-        0 1px 1px rgba(88, 62, 28, .32),
-        0 3px 8px rgba(120, 60, 40, .26),
-        inset 0 0 0 1.5px rgba(168, 35, 31, .62),
-        inset 0 0 0 3.5px rgba(255, 250, 240, .95),
-        inset 0 -3px 6px rgba(150, 100, 56, .34);
+        0 1px 1px rgba(88, 62, 28, .3),
+        0 2px 6px rgba(120, 60, 40, .22),
+        inset 0 0 0 1.5px rgba(168, 35, 31, .58),
+        inset 0 0 0 3px rgba(255, 250, 240, .95),
+        inset 0 -2px 4px rgba(150, 100, 56, .2);
     }
     .arena-piece-black {
       /* Cool cast, charcoal ring: the mirror of the above, same material. */
@@ -1899,11 +1910,11 @@ window.__ModuleLoader__.load({
         radial-gradient(circle at 34% 26%, #fbfaf6 0%, #ece7dc 40%, #d9d2c4 72%, #c2baa9 100%);
       color: #23262a;
       box-shadow:
-        0 1px 1px rgba(60, 56, 48, .34),
-        0 3px 8px rgba(60, 56, 48, .26),
-        inset 0 0 0 1.5px rgba(35, 38, 42, .62),
-        inset 0 0 0 3.5px rgba(255, 254, 250, .95),
-        inset 0 -3px 6px rgba(110, 104, 92, .32);
+        0 1px 1px rgba(60, 56, 48, .3),
+        0 2px 6px rgba(60, 56, 48, .22),
+        inset 0 0 0 1.5px rgba(35, 38, 42, .58),
+        inset 0 0 0 3px rgba(255, 254, 250, .95),
+        inset 0 -2px 4px rgba(110, 104, 92, .2);
     }
     .arena-piece-glyph {
       font-size: calc(var(--sq) * 0.54);
