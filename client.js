@@ -1303,12 +1303,13 @@ window.__ModuleLoader__.load({
 
     .arena-icon-btn {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 26px; height: 26px; flex: 0 0 auto;
-      border: none; border-radius: var(--dsw-radius-xs, 4px);
-      background: transparent; color: var(--dsw-alias-label-secondary, #4b5563);
-      cursor: pointer; font-size: 14px; line-height: 1; padding: 0;
+      width: 30px; height: 30px; flex: 0 0 auto;
+      border: none; border-radius: 7px;
+      background: transparent; color: var(--ink-body);
+      cursor: pointer; font-size: 19px; line-height: 1; padding: 0;
+      transition: background 130ms ease, color 130ms ease;
     }
-    .arena-icon-btn:hover { background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.06)); color: var(--dsw-alias-label-primary, #111); }
+    .arena-icon-btn:hover { background: rgba(176, 52, 44, .14); color: var(--cinnabar); }
 
     .arena-body { padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow: auto; min-height: 0; flex: 1 1 auto; }
 
@@ -1654,43 +1655,35 @@ window.__ModuleLoader__.load({
     /* The river: a clear band between the two halves, carrying 楚河 / 汉界.
        Set in a serif face at a readable size, spaced apart, with a hairline rule
        on each side so the band reads as a deliberate part of the board. */
+    /* 楚河 汉界 is lettering on the board, not a filled strip.
+       It used to sit on its own lighter band with a hairline rule along the top
+       and bottom edges. Those rules doubled the two rank lines the grid already
+       draws there and the band stopped half a cell short of them, which read as
+       a smear rather than as part of the board. Only the words are drawn now. */
     .arena-river {
       position: absolute;
       left: calc(var(--cell-w) / 2); right: calc(var(--cell-w) / 2);
       top: calc(var(--cell-h) * 4.5);
       height: var(--cell-h);
-      display: flex; align-items: center; justify-content: center; gap: 18%;
-      background: linear-gradient(180deg,
-        rgba(249, 241, 224, .55) 0%,
-        rgba(244, 233, 210, .9) 50%,
-        rgba(249, 241, 224, .55) 100%);
-      box-shadow: inset 0 1px 0 rgba(96,68,32,.24), inset 0 -1px 0 rgba(96,68,32,.24);
-      color: rgba(122, 82, 46, .62);
+      display: flex; align-items: center; justify-content: center; gap: 14%;
+      background: none;
+      box-shadow: none;
+      color: rgba(112, 74, 40, .7);
       font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
-      font-size: calc(var(--sq) * 0.4);
+      /* The band is exactly one cell tall, so the type is sized against the cell
+         rather than the board: at 0.4 of the short side it looked like a caption. */
+      font-size: calc(var(--sq) * 0.56);
       font-weight: 700;
-      letter-spacing: .3em;
-      text-shadow: 0 1px 0 rgba(255, 252, 244, .85);
+      letter-spacing: .18em;
+      text-shadow: 0 1px 0 rgba(255, 252, 244, .9);
       user-select: none;
       pointer-events: none;
     }
-    /* A short rule on the outer edge of each word, echoing a printed board. */
     .arena-river span {
       position: relative;
       display: inline-block;
       line-height: 1;
     }
-    .arena-river span::before,
-    .arena-river span::after {
-      content: '';
-      position: absolute;
-      top: 50%;
-      left: calc(100% + 8px);
-      width: calc(var(--cell-w) * 0.55);
-      height: 1px;
-      background: rgba(96, 68, 32, .26);
-    }
-    .arena-river span::before { right: calc(100% + 8px); }
     /* Palace diagonals: an X across each side's 3x3 box (files d-f).
        The box must span cell CENTRES, not cell edges, so it starts half a cell
        in from file d: left = 3.5 cells, width = 2 cells (d-centre to f-centre).
@@ -1775,8 +1768,7 @@ window.__ModuleLoader__.load({
       border-radius: 8px;
       /* Paper, not glass: a warm wash that reads as a sheet laid over the board. */
       background:
-        radial-gradient(120% 80% at 50% 0%, rgba(255, 253, 246, .93), rgba(243, 233, 214, .9));
-      backdrop-filter: blur(2px);
+        radial-gradient(120% 80% at 50% 0%, rgba(255, 253, 246, .985), rgba(246, 238, 222, .98));
       box-shadow: inset 0 0 0 1px rgba(150, 120, 70, .22);
       z-index: 40;
       cursor: pointer;
@@ -1830,6 +1822,10 @@ window.__ModuleLoader__.load({
       max-height: min(52vh, 380px);
       gap: 6px;
     }
+    /* Trailing room for the remove control: flush against the card edge it read
+       as part of the border instead of as a button. */
+    .arena-matches-card .arena-row { padding: 8px 12px 8px 10px; gap: 10px; }
+    .arena-matches-card .arena-row .arena-icon-btn { margin-inline-start: 4px; }
 
     /* ---- captured material ---------------------------------------------------
        Small discs under a player's model line: how much that side has taken. */
