@@ -1790,6 +1790,7 @@ window.__ModuleLoader__.load({
       to { opacity: 1; transform: scale(1); }
     }
     .arena-overlay-card {
+      box-sizing: border-box;
       max-width: 100%; max-height: 100%; overflow: auto;
       display: flex; flex-direction: column; gap: 8px;
       cursor: default;
@@ -1818,6 +1819,7 @@ window.__ModuleLoader__.load({
     .arena-overlay-result .arena-result-reason { font-size: 12px; }
     /* The match list keeps its rows reachable without stretching the board. */
     .arena-matches-card {
+      box-sizing: border-box;
       width: min(520px, 100%);
       padding: 12px;
       border-radius: 12px;
@@ -2104,6 +2106,9 @@ window.__ModuleLoader__.load({
     .arena-field { display: flex; flex-direction: column; gap: 4px; }
     .arena-label { font-size: 11px; color: var(--ink-soft); letter-spacing: .04em; }
     .arena-select, .arena-input {
+      /* Same trap as the match rows: 100% width plus padding plus a border
+         overflows the column by 18px without border-box. */
+      box-sizing: border-box;
       width: 100%; padding: 6px 8px; font-size: 12px; font-family: inherit;
       border-radius: 6px;
       border: 1px solid var(--rule);
@@ -2128,8 +2133,14 @@ window.__ModuleLoader__.load({
       color: #fff8f2; font-weight: 600; border-color: #8f2820;
       box-shadow: 0 1px 3px rgba(140, 36, 28, .28);
     }
-    .arena-rows { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow: auto; }
+    .arena-rows {
+      display: flex; flex-direction: column; gap: 4px;
+      max-height: 120px; overflow-y: auto; overflow-x: hidden;
+    }
     .arena-row {
+      /* Without border-box this row is 100% + 24px of padding + 2px of border wide,
+         and the scroll box clips exactly the right edge the remove control sits on. */
+      box-sizing: border-box;
       display: flex; align-items: center; gap: 8px; padding: 6px 8px;
       border-radius: var(--dsw-radius-sm, 8px); cursor: pointer; text-align: left;
       border: 1px solid transparent; background: transparent; font-family: inherit; width: 100%;
