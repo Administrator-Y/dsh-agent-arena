@@ -1797,16 +1797,24 @@ window.__ModuleLoader__.load({
     .arena-cell:focus-visible { outline: 2px solid rgba(176,52,44,.7); outline-offset: -2px; border-radius: 6px; }
     /* Legal-move hint: an ink dot, the way a printed diagram marks a choice. A
        saturated green blob read as a game overlay, not as a printed board. */
+    /* The hint is painted across the whole cell and the gradient decides the
+       shape: percentages of a 9:10 cell are not a circle, and neither is a radius
+       on it. circle-closest-side is. */
     .arena-cell-target::before {
-      content: ''; position: absolute; width: 24%; height: 24%; border-radius: 999px;
-      background: radial-gradient(circle, rgba(96, 68, 32, .58), rgba(96, 68, 32, .2));
+      content: ''; position: absolute; inset: 0;
+      background-image: radial-gradient(circle closest-side at 50% 50%,
+        rgba(96, 68, 32, .58) 0 11%,
+        rgba(96, 68, 32, .34) 11% 13%,
+        transparent 13%);
+      background-repeat: no-repeat;
     }
     /* A capture target gets a ring instead of a dot, so taking is never mistaken
        for moving into an empty square. */
     .arena-cell-target-take::before {
-      width: 76%; height: 76%;
-      background: none;
-      box-shadow: inset 0 0 0 2px rgba(176, 52, 44, .55);
+      background-image: radial-gradient(circle closest-side at 50% 50%,
+        transparent 0 35%,
+        rgba(176, 52, 44, .55) 35% 39%,
+        transparent 39%);
     }
     .arena-cell-selected { background: rgba(176, 52, 44, .10); }
 
@@ -1979,26 +1987,36 @@ window.__ModuleLoader__.load({
 
     /* ---- move effects ---- */
     .arena-fx-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+    /* The landing flash is painted, not rounded. A board cell is 9:10, so any
+       radius on it -- 8px or 999px -- gives a capsule: this was the last mark on
+       the board still flashing as a rounded square. A circle-closest-side gradient
+       is a true circle in that box, and the pulse is carried by a uniform scale,
+       which cannot distort a circle. */
     .arena-fx-land {
       position: absolute; pointer-events: none;
-      border-radius: 8px;
+      background-image: radial-gradient(circle closest-side at 50% 50%,
+        rgba(176, 52, 44, .22) 0 30%,
+        rgba(176, 52, 44, .30) 30% 36%,
+        rgba(176, 52, 44, .85) 36% 41%,
+        transparent 41%);
+      background-repeat: no-repeat;
       animation: arena-land 420ms ease-out forwards;
     }
     @keyframes arena-land {
-      0% {
-        border-radius: 999px;
-        box-shadow: inset 0 0 0 2px rgba(176,52,44,.85), 0 0 14px rgba(176,52,44,.45);
-        background: rgba(176,52,44,.20);
-      }
-      100% {
-        border-radius: 999px;
-        box-shadow: inset 0 0 0 2px rgba(176,52,44,0), 0 0 14px rgba(176,52,44,0);
-        background: rgba(176,52,44,0);
-      }
+      0% { opacity: .95; transform: scale(.86); }
+      65% { opacity: .6; transform: scale(1.06); }
+      100% { opacity: 0; transform: scale(1.18); }
     }
     .arena-fx-capture {
       position: absolute; display: flex; align-items: center; justify-content: center;
-      pointer-events: none; border-radius: 999px;
+      pointer-events: none;
+      /* Same rule as everywhere else on this board: the box is a 9:10 cell, so a
+         box-shadow ring would spread out square. The ring is painted instead. */
+      background-image: radial-gradient(circle closest-side at 50% 50%,
+        transparent 0 84%,
+        rgba(176, 52, 44, .55) 84% 90%,
+        transparent 90%);
+      background-repeat: no-repeat;
       animation: arena-capture 480ms cubic-bezier(.3,.7,.4,1) forwards;
     }
     .arena-fx-glyph {
@@ -2010,9 +2028,9 @@ window.__ModuleLoader__.load({
        outward. Nothing else on the board uses this motion, so a capture is never
        mistaken for a landing. */
     @keyframes arena-capture {
-      0% { transform: scale(1) rotate(0deg); opacity: 1; box-shadow: 0 0 0 0 rgba(176,52,44,.55); }
-      35% { transform: scale(1.3) rotate(-6deg); opacity: .8; box-shadow: 0 0 0 10px rgba(176,52,44,.12); }
-      100% { transform: scale(.35) rotate(-16deg); opacity: 0; box-shadow: 0 0 0 18px rgba(176,52,44,0); }
+      0% { transform: scale(1) rotate(0deg); opacity: 1; }
+      35% { transform: scale(1.3) rotate(-6deg); opacity: .8; }
+      100% { transform: scale(.35) rotate(-16deg); opacity: 0; }
     }
     .arena-board-animating .arena-piece { transition: transform 200ms ease; }
 
