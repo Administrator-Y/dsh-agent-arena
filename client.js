@@ -2076,6 +2076,10 @@ window.__ModuleLoader__.load({
     }
     .arena-card-head { display: flex; align-items: center; gap: 6px; }
     .arena-dot { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 auto; }
+    /* One rule per side. The card has always emitted the red dot class, but only
+       the black one was ever defined, so the red seat wore an 8px transparent
+       circle and its head row started with a gap. */
+    .arena-dot-red { background: var(--cinnabar); box-shadow: 0 0 0 2px rgba(176, 52, 44, .16); }
     .arena-dot-black { background: #2b2b2b; box-shadow: 0 0 0 2px rgba(43,43,43,.16); }
     .arena-dot-idle { background: var(--dsw-alias-state-idle-primary, #9ca3af); }
     .arena-dot-thinking { background: var(--dsw-alias-state-warn-primary, #f59e0b); animation: arena-pulse 1.1s ease-in-out infinite; }
