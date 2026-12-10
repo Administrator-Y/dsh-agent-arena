@@ -1844,8 +1844,11 @@ window.__ModuleLoader__.load({
       padding: 14px;
       border-radius: 8px;
       /* Paper, not glass: a warm wash that reads as a sheet laid over the board. */
+      /* Light enough that the board's shape and the pieces behind it stay
+         perceptible, dense enough that the panel's own text reads cleanly. At
+         near-full opacity the board simply vanished and the window read as blank. */
       background:
-        radial-gradient(120% 80% at 50% 0%, rgba(255, 253, 246, .985), rgba(246, 238, 222, .98));
+        radial-gradient(120% 80% at 50% 0%, rgba(255, 253, 246, .945), rgba(246, 238, 222, .935));
       box-shadow: inset 0 0 0 1px rgba(150, 120, 70, .22);
       z-index: 40;
       cursor: pointer;
@@ -2629,8 +2632,14 @@ window.__ModuleLoader__.load({
       // A default seat name echoes the side, so the localized label alone reads
       // better than "红方 · You". An empty name means "just call it the side".
       const sideLabel = player.side === 'red' ? t('red') : t('black')
-      const rawName = typeof player.name === 'string' ? player.name : ''
-      const seatTitle = rawName === '' || rawName.includes(sideLabel)
+      const rawName = typeof player.name === 'string' ? player.name.trim() : ''
+      /* The coordinator names every unnamed AI seat "Red AI"/"Black AI", which only
+         restates the side -- and does so in English inside a Chinese window, so
+         "红方 · Red AI" was the result. The old guard only caught English names
+         ('Red AI'.includes('红方') is false). A generated name is discarded now, and
+         the model line below already says the seat is an AI. A name the user
+         actually supplied is still kept. */
+      const seatTitle = rawName === '' || DEFAULT_SEAT_NAMES.has(rawName) || rawName.includes(sideLabel)
         ? sideLabel
         : `${sideLabel} · ${rawName}`
       return h('div', { className: `arena-card${isTurn ? ' arena-card-turn' : ''}` },
@@ -2883,6 +2892,61 @@ window.__ModuleLoader__.load({
                     onClick: () => setConfirming('resign'),
                   }, t('resign')))
                 : null))))
+    }
+
+    /**
+     * Default seat names the coordinator invents.
+     *
+     * They restate the side ("Red AI"), so they identify nothing: two AI-vs-AI
+     * matches would read the same. A seat carrying one of these is treated as
+     * unnamed.
+     */
+    const DEFAULT_SEAT_NAMES = new Set(['Red AI', 'Black AI'])
+
+    /** Fits the usual model ids whole (deepseek-v4.1-flash is 20) on one row. */
+    const SEAT_LABEL_MAX = 20
+
+    /** Shorten a label, keeping the full value reachable through `title`. */
+    function shortenSeat(label) {
+      return label.length > SEAT_LABEL_MAX ? `${label.slice(0, SEAT_LABEL_MAX - 1)}…` : label
+    }
+
+    /**
+     * One seat as the match list should name it.
+     *
+     * The list exists to tell matches apart, and what distinguishes two AI-vs-AI
+     * matches is which models played. A human seat has no name at all -- the form
+     * never collects one -- so it says "真人" rather than rendering an empty gap
+     * beside "vs".
+     *
+     * @param {object} player one row of `match.players`
+     * @param {Function} t localizer
+     * @returns {string} a short label, never empty
+     */
+    function seatLabel(player, t) {
+      const name = typeof player?.name === 'string' ? player.name.trim() : ''
+      // A name the user actually supplied beats any generated one.
+      if (name !== '' && !DEFAULT_SEAT_NAMES.has(name)) return name
+      if (player?.kind === 'human') return t('human')
+      const modelId = player?.model?.model
+      if (typeof modelId === 'string' && modelId !== '') {
+        // "workbuddy/glm-5.3-flash" -> "glm-5.3-flash": the tail identifies the model.
+        const tail = modelId.slice(modelId.lastIndexOf('/') + 1)
+        if (tail !== '') return tail
+      }
+      return t('ai')
+    }
+
+    /**
+     * The "red vs black" headline for one match.
+     *
+     * Falls back to the game title rather than an empty string if a snapshot ever
+     * arrives without seats.
+     */
+    function matchupTitle(match, t) {
+      const players = Array.isArray(match?.players) ? match.players : []
+      if (players.length === 0) return match?.gameTitle?.zh ?? t('title')
+      return players.map((player) => shortenSeat(seatLabel(player, t))).join(' vs ')
     }
 
     /** Dot class for a participant's current state. */
@@ -3198,7 +3262,12 @@ window.__ModuleLoader__.load({
         className: `arena-dot arena-dot-${match.status === 'active' ? 'thinking' : match.status === 'finished' ? 'moved' : 'idle'}`,
       }),
       h('span', { className: 'arena-grow' },
-        h('div', { className: 'arena-player-name' }, match.players.map((player) => player.name).join(' vs ')),
+        h('div', {
+          className: 'arena-player-name',
+          // The shortened form is what fits; the tooltip carries the full names.
+          title: (Array.isArray(match.players) ? match.players : [])
+            .map((player) => seatLabel(player, t)).join(' vs '),
+        }, matchupTitle(match, t)),
         h('div', { className: 'arena-meta' }, describeOutcome(match, t))),
       match.status === 'active'
         ? null
