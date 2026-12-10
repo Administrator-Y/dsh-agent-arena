@@ -77,6 +77,11 @@ window.__ModuleLoader__.load({
         abortMatch: 'Abort match',
         removeMatch: 'Remove match',
         resign: 'Resign',
+        resignConfirm: 'Resign this match?',
+        resignConfirmYes: 'Resign',
+        resignConfirmNo: 'Cancel',
+        thinkingFor: 'thinking',
+        secondsShort: 's',
         vsAi: 'Human vs AI',
         aiVsAi: 'AI vs AI',
         humanVsHuman: 'Human vs Human',
@@ -210,6 +215,11 @@ window.__ModuleLoader__.load({
         abortMatch: '中止对局',
         removeMatch: '移除对局',
         resign: '认输',
+        resignConfirm: '确定要认输吗？',
+        resignConfirmYes: '确认认输',
+        resignConfirmNo: '取消',
+        thinkingFor: '已思考',
+        secondsShort: '秒',
         vsAi: '人 vs AI',
         aiVsAi: 'AI vs AI',
         humanVsHuman: '人 vs 人',
@@ -866,6 +876,7 @@ window.__ModuleLoader__.load({
     function BoardEffects({ fx }) {
       if (fx.key === 0) return null
       const parts = []
+
       if (fx.to !== null) {
         const style = markStyle(fx.to)
         if (style !== null) {
@@ -2074,6 +2085,12 @@ window.__ModuleLoader__.load({
       color: var(--ink-body); font-size: 10px; letter-spacing: .04em;
     }
     .arena-badge-turn { background: var(--cinnabar); color: #fff8f2; }
+    /* Tabular figures so the badge does not jitter as the number changes. */
+    .arena-badge-clock {
+      background: transparent; color: var(--ink-soft);
+      font-variant-numeric: tabular-nums;
+      box-shadow: inset 0 0 0 1px var(--rule-soft);
+    }
     .arena-link {
       background: none; border: none; padding: 0; cursor: pointer; text-align: left;
       color: var(--cinnabar); font-size: 11px; font-family: inherit;
@@ -2159,6 +2176,14 @@ window.__ModuleLoader__.load({
         0 1px 0 rgba(255, 220, 210, .35) inset,
         0 2px 5px rgba(140, 36, 28, .32);
     }
+    /* The confirming button is the one place a filled red belongs: it is the
+       irreversible action, and it should not look like its neighbours. */
+    .arena-btn-danger {
+      background: linear-gradient(180deg, #c2413a, #a52a24);
+      border-color: #8f2820; color: #fff8f2; font-weight: 600;
+    }
+    .arena-btn-danger:hover { background: #b93c33; color: #fff8f2; }
+
     .arena-btn-primary:hover {
       background: linear-gradient(180deg, #c94a40, #b93c33 62%, #a53028);
       border-color: #8f2820;
@@ -2541,9 +2566,34 @@ window.__ModuleLoader__.load({
           h('div', { className: 'arena-result-reason' }, reasonText)))
     }
 
+    /**
+     * Seconds elapsed since `running` became true.
+     *
+     * An AI turn takes several seconds and the window only said "thinking", which
+     * gave no sense of whether a model was working or wedged. The counter is reset
+     * whenever the key changes, so every turn gets its own clock.
+     */
+    function useElapsedSeconds(running, key) {
+      const [seconds, setSeconds] = useState(0)
+      useEffect(() => {
+        if (!running) { setSeconds(0); return undefined }
+        const started = Date.now()
+        setSeconds(0)
+        const timer = window.setInterval(() => {
+          setSeconds(Math.floor((Date.now() - started) / 1000))
+        }, 1000)
+        return () => { window.clearInterval(timer) }
+      }, [running, key])
+      return seconds
+    }
+
     /** One participant card in the monitor column. */
     function PlayerCard({ player, view, onOpenSession, t }) {
       const isTurn = view.status === 'active' && view.turn === player.side
+      // The clock only runs for a model that is actually working on its turn: a
+      // human waiting to click is not "thinking".
+      const thinking = isTurn && player.kind !== 'human'
+      const elapsed = useElapsedSeconds(thinking, view.id + ':' + view.ply)
       // "Thinking" describes a model working, not a person about to click.
       const turnBadge = !isTurn
         ? null
@@ -2562,6 +2612,10 @@ window.__ModuleLoader__.load({
           turnBadge === null
             ? null
             : h('span', { className: 'arena-badge arena-badge-turn' }, turnBadge),
+          thinking && elapsed > 0
+            ? h('span', { className: 'arena-badge arena-badge-clock' },
+              `${elapsed}${t('secondsShort')}`)
+            : null,
           player.inCheck ? h('span', { className: 'arena-badge' }, t('check')) : null),
         h('div', { className: 'arena-meta' },
           player.kind === 'human' ? t('human') : `${t('ai')} · ${describePlayer(player, view, t)}`),
@@ -2656,8 +2710,12 @@ window.__ModuleLoader__.load({
       // spectator acknowledges it, and that acknowledgement belongs to THIS match:
       // switching matches brings the notice back for the newly shown one.
       const [resultClosed, setResultClosed] = useState(null)
+      // Which destructive action is waiting for confirmation. Reset when the match
+      // changes, so a half-armed button never carries into another game.
+      const [confirming, setConfirming] = useState(null)
       useEffect(() => {
         setResultClosed(null)
+        setConfirming(null)
       }, [view.id])
       // A new position invalidates a preview, so the board never shows a stale
       // historical frame while the live game moves on.
@@ -2774,11 +2832,28 @@ window.__ModuleLoader__.load({
                 }, t('abortMatch'))
                 : null,
               view.status === 'active' && sides.length > 0
-                ? h('button', {
-                  type: 'button',
-                  className: 'arena-btn',
-                  onClick: () => onResign(view.id, sides[0]),
-                }, t('resign'))
+                ? (confirming === 'resign'
+                  ? h(React.Fragment, null,
+                    h('span', { className: 'arena-meta' }, t('resignConfirm')),
+                    h('button', {
+                      type: 'button',
+                      className: 'arena-btn arena-btn-danger',
+                      autoFocus: true,
+                      onClick: () => {
+                        setConfirming(null)
+                        onResign(view.id, sides[0])
+                      },
+                    }, t('resignConfirmYes')),
+                    h('button', {
+                      type: 'button',
+                      className: 'arena-btn',
+                      onClick: () => setConfirming(null),
+                    }, t('resignConfirmNo')))
+                  : h('button', {
+                    type: 'button',
+                    className: 'arena-btn',
+                    onClick: () => setConfirming('resign'),
+                  }, t('resign')))
                 : null))))
     }
 
