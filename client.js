@@ -77,6 +77,7 @@ window.__ModuleLoader__.load({
         abortMatch: 'Abort match',
         removeMatch: 'Remove match',
         resign: 'Resign',
+        chooseGame: 'Game',
         resignConfirm: 'Resign this match?',
         resignConfirmYes: 'Resign',
         resignConfirmNo: 'Cancel',
@@ -215,6 +216,7 @@ window.__ModuleLoader__.load({
         abortMatch: '中止对局',
         removeMatch: '移除对局',
         resign: '认输',
+        chooseGame: '对局类型',
         resignConfirm: '确定要认输吗？',
         resignConfirmYes: '确认认输',
         resignConfirmNo: '取消',
@@ -2372,8 +2374,22 @@ window.__ModuleLoader__.load({
           })))
     }
 
-    function NewMatchForm({ catalog, workspaces, onCreate, onCancel, t }) {
+    function NewMatchForm({ catalog, workspaces, games, onCreate, onCancel, t }) {
       const options = useMemo(() => modelOptions(catalog), [catalog])
+      // One game is not a choice: the control only appears once the arena can host
+      // more than one, which keeps the form unchanged for a single-game install.
+      const gameChoices = Array.isArray(games) ? games : []
+      const [pickedGame, setPickedGame] = useState(null)
+      const gameId = (() => {
+        if (gameChoices.length === 0) return undefined
+        const found = gameChoices.find((game) => game.id === pickedGame)
+        return (found ?? gameChoices[0]).id
+      })()
+      // The slot hands us `t`, not the active language. Its own output tells us
+      // which one is in force: a translated side name is Chinese or it is not.
+      const isZh = /[\u4e00-\u9fff]/.test(t('red'))
+      const gameLabel = (game) => (isZh ? game.title?.zh : game.title?.en)
+        ?? game.title?.en ?? game.id
       const [mode, setMode] = useState('human-vs-ai')
       // Same lesson as the workspace picker: `options` arrives asynchronously,
       // so a useState initializer would capture an empty list. `null` means "not
@@ -2435,7 +2451,9 @@ window.__ModuleLoader__.load({
               : { ...chosen, reasoningEffort: effort }
           }
           await onCreate({
-            gameId: 'xiangqi',
+            // The roster decides which game is played; a single-game install sends
+            // the same id it always did.
+            ...(gameId === undefined ? {} : { gameId }),
             red: redIsAi ? { kind: 'ai', model: seat(redPick, redEffort) } : { kind: 'human' },
             black: blackIsAi ? { kind: 'ai', model: seat(blackPick, blackEffort) } : { kind: 'human' },
             ...(needsWorkspace && workspaceId !== '' ? { workspaceId } : {}),
@@ -2446,11 +2464,21 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(false)
         }
-      }, [blackEffort, blackIsAi, blackPick, needsWorkspace, onCreate, options, redEffort, redIsAi, redPick, workspaceId])
+      }, [blackEffort, blackIsAi, blackPick, gameId, needsWorkspace, onCreate, options, redEffort, redIsAi, redPick, workspaceId])
 
       const disabled = options.length === 0 || busy
 
       return h('div', { className: 'arena-body' },
+        gameChoices.length > 1
+          ? h('div', { className: 'arena-field' },
+            h('span', { className: 'arena-label' }, t('chooseGame')),
+            h('select', {
+              className: 'arena-select',
+              value: gameId,
+              onChange: (event) => setPickedGame(event.target.value),
+            }, gameChoices.map((game) => h('option', { key: game.id, value: game.id },
+              gameLabel(game)))))
+          : null,
         h('div', { className: 'arena-field' },
           h('span', { className: 'arena-label' }, t('chooseMode')),
           h('div', { className: 'arena-tabs' },
@@ -2902,6 +2930,9 @@ window.__ModuleLoader__.load({
       useEffect(() => ARENA_STORE.subscribe(() => setVisible(ARENA_STORE.get())), [])
 
       const [matches, setMatches] = useState([])
+      // The games this arena can host, from the same state poll. A single-game
+      // install gets a one-entry list and the form renders exactly as before.
+      const [games, setGames] = useState([])
       const [selectedId, setSelectedId] = useState(null)
       const [creating, setCreating] = useState(false)
       const [catalog, setCatalog] = useState(null)
@@ -2937,6 +2968,7 @@ window.__ModuleLoader__.load({
         try {
           const payload = await api(ROUTES.state, {}, t)
           setMatches(Array.isArray(payload.matches) ? payload.matches : [])
+          if (Array.isArray(payload.games)) setGames(payload.games)
           setError(null)
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : String(failure))
@@ -3241,7 +3273,14 @@ window.__ModuleLoader__.load({
       const inner = loading
         ? h('div', { className: 'arena-body' }, h('div', { className: 'arena-empty' }, t('loading')))
         : creating
-          ? h(NewMatchForm, { catalog, workspaces, onCreate, onCancel: () => setCreating(false), t })
+          ? h(NewMatchForm, {
+            catalog,
+            workspaces,
+            games,
+            onCreate,
+            onCancel: () => setCreating(false),
+            t,
+          })
           : bodyContent
 
       return h(React.Fragment, null,

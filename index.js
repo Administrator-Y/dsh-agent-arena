@@ -19,6 +19,7 @@ import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MatchStore, resolveDshHome } from './lib/store.js'
 import { ArenaEngine } from './lib/engine.js'
+import { GAMES, hasGame, listGames } from './lib/games.js'
 import { chessRules } from './lib/rules/xiangqi.js'
 import {
   buildPersonaPrompt,
@@ -289,7 +290,8 @@ export function apply(ctx) {
   const promptSettings = new PromptSettingsStore({ warn })
 
   const engine = new ArenaEngine({
-    rulesById: { xiangqi: chessRules },
+    // Every game this arena can host; see lib/games.js.
+    rulesById: GAMES,
     store,
     host,
     warn: (message, error) => warn(message, error),
@@ -527,7 +529,7 @@ function registerRoutes(ctx, { engine, ready, warn, promptSettings }) {
     sendJson(res, 200, {
       ok: true,
       matches: engine.listSnapshots(),
-      games: [{ id: chessRules.id, title: chessRules.title }],
+      games: listGames(),
     })
   }))
 
@@ -731,8 +733,17 @@ function registerRoutes(ctx, { engine, ready, warn, promptSettings }) {
     if (req.method !== 'POST') return sendMethodNotAllowed(res, 'POST')
     const body = await readJsonBody(req, res)
     if (body === undefined) return
+    // An unknown id is a client bug, not a reason to quietly start a different
+    // game: the window would then render a board that does not match the rules.
+    if (typeof body.gameId === 'string' && body.gameId !== '' && !hasGame(body.gameId)) {
+      sendJson(res, 400, {
+        ok: false,
+        error: { code: 'bad-request', message: `unknown game "${body.gameId}"` },
+      })
+      return
+    }
     const view = await engine.createMatch({
-      gameId: typeof body.gameId === 'string' ? body.gameId : chessRules.id,
+      gameId: typeof body.gameId === 'string' && body.gameId !== '' ? body.gameId : chessRules.id,
       red: body.red,
       black: body.black,
       workspaceId: typeof body.workspaceId === 'string' ? body.workspaceId : undefined,
