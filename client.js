@@ -280,6 +280,8 @@ window.__ModuleLoader__.load({
         removeMatch: 'Remove match',
         resign: 'Resign',
         chooseGame: 'Game',
+        forbidHint: 'That move would leave your king in check',
+        inCheckHint: 'Your king is in check',
         soundTitle: 'Move sounds',
         soundHint: 'A knock on every move; a capture and a check add their own voice. '
           + 'A check takes precedence over a capture.',
@@ -425,6 +427,8 @@ window.__ModuleLoader__.load({
         removeMatch: '移除对局',
         resign: '认输',
         chooseGame: '对局类型',
+        forbidHint: '这一步会被将军',
+        inCheckHint: '你的帅正被将军',
         soundTitle: '对局音效',
         soundHint: '每走一步都有落子声；吃子与将军会再叠一层语音。'
           + '同一手既吃子又将军时，只播将军。',
@@ -919,8 +923,13 @@ window.__ModuleLoader__.load({
      * `board` is a 90-slot array of `{s, t}` or null, indexed `y * 9 + x` with
      * y 0 at Red's back rank.
      */
-    function Board({ board, legalMoves, interactive, selected, onSelect, label, lastMove, animating, fx, checkSide }) {
+    function Board({
+      board, legalMoves, blockedMoves, interactive, selected, onSelect, onRefused,
+      label, lastMove, animating, fx, checkSide, inCheck,
+    }) {
       const [hover, setHover] = useState(null)
+      // The square that was just refused, so it can flash. Cleared by a timer.
+      const [denied, setDenied] = useState(null)
 
       const legalTargets = useMemo(() => {
         if (selected === null || !Array.isArray(legalMoves)) return new Set()
@@ -931,14 +940,32 @@ window.__ModuleLoader__.load({
         return targets
       }, [legalMoves, selected])
 
+      /**
+       * Squares the selected piece can reach but may not play, because the move would
+       * expose its own king.
+       *
+       * Hidden while the side to move is in check: in that position almost every move
+       * is forbidden, and marking them all would bury the few that answer the check.
+       */
+      const forbiddenTargets = useMemo(() => {
+        if (selected === null || inCheck === true || !Array.isArray(blockedMoves)) return new Set()
+        const targets = new Set()
+        for (const move of blockedMoves) {
+          if (typeof move === 'string' && move.startsWith(selected)) targets.add(move.slice(2))
+        }
+        return targets
+      }, [blockedMoves, selected, inCheck])
+
       const originTargets = useMemo(() => {
-        if (!Array.isArray(legalMoves)) return new Set()
         const origins = new Set()
-        for (const move of legalMoves) {
+        for (const move of Array.isArray(legalMoves) ? legalMoves : []) {
+          if (typeof move === 'string') origins.add(move.slice(0, 2))
+        }
+        for (const move of Array.isArray(blockedMoves) ? blockedMoves : []) {
           if (typeof move === 'string') origins.add(move.slice(0, 2))
         }
         return origins
-      }, [legalMoves])
+      }, [legalMoves, blockedMoves])
 
       const cells = []
       for (let y = 9; y >= 0; y -= 1) {
@@ -947,7 +974,11 @@ window.__ModuleLoader__.load({
           const piece = Array.isArray(board) ? board[y * 9 + x] : null
           const isSelected = selected === name
           const isTarget = legalTargets.has(name)
-          const selectable = interactive && (originTargets.has(name) || (selected !== null && isTarget))
+          const isForbidden = forbiddenTargets.has(name)
+          // A forbidden square must stay clickable, otherwise the player gets no
+          // answer at all -- which is what made a correct rule look like a broken one.
+          const selectable = interactive
+            && (originTargets.has(name) || (selected !== null && (isTarget || isForbidden)))
           const occupant = piece !== null && piece !== undefined ? piece : null
           const glyph = occupant === null ? '' : (GLYPHS[occupant.t]?.[occupant.s] ?? '?')
           // A target square that already holds a piece is a capture, and is marked
@@ -959,12 +990,22 @@ window.__ModuleLoader__.load({
             key: name,
             type: 'button',
             className: `arena-cell${isSelected ? ' arena-cell-selected' : ''}${
-              isTarget ? ' arena-cell-target' : ''}${isTake ? ' arena-cell-target-take' : ''}`,
+              isTarget ? ' arena-cell-target' : ''}${isTake ? ' arena-cell-target-take' : ''}${
+              isForbidden ? ' arena-cell-forbidden' : ''}${
+              denied === name ? ' arena-cell-denied' : ''}`,
             disabled: !selectable,
+            'aria-disabled': isForbidden ? 'true' : undefined,
             'aria-label': `${name}${occupant === null ? '' : ` ${occupant.s === 'red' ? '红' : '黑'}`}`,
             'data-square': name,
             onClick: () => {
               if (!selectable) return
+              if (isForbidden) {
+                // Say why, and make the refusal visible on the square itself.
+                setDenied(name)
+                window.setTimeout(() => setDenied((current) => (current === name ? null : current)), 620)
+                if (typeof onRefused === 'function') onRefused(name)
+                return
+              }
               onSelect(name)
             },
             onMouseEnter: () => setHover(name),
@@ -1419,6 +1460,24 @@ window.__ModuleLoader__.load({
       --sq: calc(var(--fs-board-h) / 10);
     }
     /* The stage is the board's footprint plus anything that floats over it. */
+    /* One line above the board for both "why did nothing happen" and "your king is
+       attacked". It sits where the eye already is after a click. */
+    .arena-notice {
+      box-sizing: border-box;
+      margin: 0 0 8px; padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12.5px; line-height: 1.4;
+      color: var(--ink-soft);
+      background: rgba(150, 120, 70, .10);
+      box-shadow: inset 0 0 0 1px var(--rule-soft);
+    }
+    .arena-notice-check {
+      color: #8f231d;
+      background: rgba(176, 52, 44, .10);
+      box-shadow: inset 0 0 0 1px rgba(176, 52, 44, .28);
+      font-weight: 600;
+    }
+
     .arena-board-stage { position: relative; }
     .arena-panel-fs .arena-board-stage {
       flex: 1 1 auto;
@@ -2048,6 +2107,28 @@ window.__ModuleLoader__.load({
         transparent 13%);
       background-repeat: no-repeat;
     }
+    /* A square the piece can reach but may not play, because the move would expose
+       its own king. Drawn as a dashed ring: present enough to answer "why can't I go
+       that way", muted enough that it never competes with a real move. The same
+       circle-closest-side trick as everywhere else on this board, so the shape is a
+       circle whatever the cell's aspect ratio is. */
+    .arena-cell-forbidden::before {
+      content: ''; position: absolute; inset: 0;
+      background-image: radial-gradient(circle closest-side at 50% 50%,
+        transparent 0 41%,
+        rgba(112, 98, 78, .72) 41% 45%,
+        transparent 45%);
+      background-repeat: no-repeat;
+      -webkit-mask-image: repeating-conic-gradient(#000 0 12deg, transparent 12deg 24deg);
+      mask-image: repeating-conic-gradient(#000 0 12deg, transparent 12deg 24deg);
+    }
+    /* Refusing a click has to be visible: the square flashes and settles. */
+    @keyframes arena-denied {
+      0% { box-shadow: inset 0 0 0 2px rgba(176, 52, 44, .85); }
+      100% { box-shadow: inset 0 0 0 2px rgba(176, 52, 44, 0); }
+    }
+    .arena-cell-denied { animation: arena-denied 620ms ease-out forwards; }
+
     /* A capture target gets a ring instead of a dot, so taking is never mistaken
        for moving into an empty square. */
     .arena-cell-target-take::before {
@@ -3002,6 +3083,15 @@ window.__ModuleLoader__.load({
         onIllegal,
       })
 
+      // Bumped whenever the player clicks a square their piece could reach but may
+      // not play; cleared by a timer so the strip goes away on its own.
+      const [refused, setRefused] = useState(0)
+      useEffect(() => {
+        if (refused === 0) return undefined
+        const timer = window.setTimeout(() => setRefused(0), 2200)
+        return () => window.clearTimeout(timer)
+      }, [refused])
+
       // Animation state derived from the board itself, so a replay or a fresh
       // load does not fire spurious bursts.
       const fx = useMoveEffects(shownBoard)
@@ -3014,6 +3104,23 @@ window.__ModuleLoader__.load({
 
       const turnLabel = view.turn === 'red' ? t('red') : view.turn === 'black' ? t('black') : '—'
 
+      // The side whose king is attacked, and whether that side is the player's own.
+      // A check against the opponent is worth knowing, but it is not a warning about
+      // the move you are about to make.
+      const checkingPlayer = (view.players ?? []).find((player) => player.inCheck === true) ?? null
+      const myCheck = checkingPlayer !== null && humanTurn
+        && sides.includes(checkingPlayer.side)
+
+      /* One strip answers both questions: "why did nothing happen" and "why is every
+         move restricted". A refused click wins when both apply, because it is the more
+         immediate thing and it is transient. */
+      const notice = myCheck
+        ? h('div', { className: 'arena-notice arena-notice-check', role: 'status' },
+          t('inCheckHint'))
+        : refused !== 0
+          ? h('div', { className: 'arena-notice', role: 'status' }, t('forbidHint'))
+          : null
+
       // One headline and one hint: repeating "进行中" on both ends wastes the row.
       const headline = view.status === 'active'
         ? `${t('turnIndicator')}：${turnLabel}`
@@ -3021,6 +3128,8 @@ window.__ModuleLoader__.load({
       const hint = view.status === 'active'
         ? (humanTurn ? t('yourTurn') : t('waiting'))
         : view.status === 'finished' ? describeOutcome(view, t) : t('aborted')
+
+      const onRefused = () => setRefused((value) => value + 1)
 
       const resultOverlay = view.status === 'finished' && view.result !== null && resultClosed !== view.id
         ? h('div', {
@@ -3051,6 +3160,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'arena-badge' }, hint)),
         h('div', { className: 'arena-main' },
           h('div', { className: 'arena-board-col' },
+            notice,
             h('div', { className: 'arena-board-stage' },
             h(Board, {
               board: shownBoard,
@@ -3065,7 +3175,10 @@ window.__ModuleLoader__.load({
               // The server marks the side whose king is attacked; no client-side
               // re-derivation can drift from the rules module. At most one side can
               // be in check at a time.
-              checkSide: (view.players ?? []).find((player) => player.inCheck === true)?.side ?? null,
+              checkSide: checkingPlayer?.side ?? null,
+              blockedMoves: view.blockedMoves,
+              inCheck: myCheck,
+              onRefused,
             }),
             resultOverlay,
             boardOverlay === undefined ? null : boardOverlay),
