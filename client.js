@@ -31,7 +31,200 @@ window.__ModuleLoader__.load({
       promptsReset: 'dsh-arena/api/prompts/reset',
       promptsPreview: 'dsh-arena/api/prompts/preview',
       agentPreset: 'dsh-arena/api/agent-preset',
+      sfxLand: 'dsh-arena/api/sfx/land',
+      sfxCapture: 'dsh-arena/api/sfx/capture',
+      sfxCheck: 'dsh-arena/api/sfx/check',
     }
+    /* ---- move sounds -------------------------------------------------------
+       A landing is always heard. A capture adds its own voice, and a check adds
+       the call -- but a check outranks a capture, because announcing "吃" on a move
+       that also delivers check buries the more important news. Only three outcomes
+       exist: land, land+capture, land+check.
+
+       The voice answers the piece rather than arriving with it: at zero delay the
+       knock and the syllable fuse into one muddy burst. */
+
+    /** Where the sound preference lives. Client-side only: it is a property of
+        this window, not of the matches, so it does not belong in the arena store. */
+    const SOUND_KEY = 'dsh-arena.sound.v1'
+
+    /** Voice offset after the knock, in milliseconds. */
+    const SFX_DELAY = { capture: 150, check: 170 }
+    /** Voice level relative to the knock. */
+    const SFX_GAIN = { land: 1, capture: 0.70, check: 0.78 }
+
+    /** Read the stored preference, falling back to sound on at a moderate level. */
+    function readSoundPrefs() {
+      const fallback = { enabled: true, volume: 0.7 }
+      try {
+        const raw = window.localStorage.getItem(SOUND_KEY)
+        if (raw === null) return fallback
+        const parsed = JSON.parse(raw)
+        const volume = typeof parsed?.volume === 'number' ? parsed.volume : fallback.volume
+        return {
+          enabled: parsed?.enabled !== false,
+          volume: Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : fallback.volume)),
+        }
+      } catch {
+        return fallback
+      }
+    }
+
+    function writeSoundPrefs(prefs) {
+      try {
+        window.localStorage.setItem(SOUND_KEY, JSON.stringify(prefs))
+      } catch {
+        /* A window that refuses storage simply forgets the choice. */
+      }
+    }
+
+    /**
+     * Decode-once player for the three move sounds.
+     *
+     * Browsers refuse to start audio before a gesture, and the arena opens from a
+     * click, so the context is created lazily and resumed on demand. A failed load
+     * silences the arena rather than surfacing an error: a missing click is not
+     * worth interrupting a match over.
+     */
+    function createMoveSounds() {
+      let context = null
+      let loading = null
+      const buffers = new Map()
+
+      const sources = {
+        land: ROUTES.sfxLand,
+        capture: ROUTES.sfxCapture,
+        check: ROUTES.sfxCheck,
+      }
+
+      function ensureContext() {
+        if (context !== null) return context
+        const Ctor = window.AudioContext ?? window.webkitAudioContext
+        if (typeof Ctor !== 'function') return null
+        try {
+          context = new Ctor()
+        } catch {
+          context = null
+        }
+        return context
+      }
+
+      function load() {
+        if (loading !== null) return loading
+        const ctx = ensureContext()
+        if (ctx === null) return Promise.resolve()
+        loading = Promise.all(Object.entries(sources).map(async ([name, path]) => {
+          try {
+            const response = await fetch(path, { credentials: 'same-origin' })
+            if (!response.ok) return
+            const bytes = await response.arrayBuffer()
+            const buffer = await ctx.decodeAudioData(bytes)
+            buffers.set(name, buffer)
+          } catch {
+            /* One missing sound must not stop the others. */
+          }
+        })).then(() => undefined)
+        return loading
+      }
+
+      /** Warm the cache before the first move, so the first landing is not late. */
+      function warm() {
+        const ctx = ensureContext()
+        if (ctx === null) return
+        if (ctx.state === 'suspended') void ctx.resume().catch(() => {})
+        void load()
+      }
+
+      /** Play the knock plus, at most, one voice. */
+      function play(kind) {
+        const prefs = readSoundPrefs()
+        if (!prefs.enabled || prefs.volume <= 0) return
+        const ctx = ensureContext()
+        if (ctx === null) return
+        if (ctx.state === 'suspended') {
+          // Resuming needs the gesture that triggered this play; if it is refused
+          // the sound is simply dropped.
+          void ctx.resume().catch(() => {})
+        }
+        if (buffers.size === 0) {
+          void load()
+          return
+        }
+        const now = ctx.currentTime
+        const layers = kind === 'check' ? ['land', 'check']
+          : kind === 'capture' ? ['land', 'capture']
+            : ['land']
+        for (const name of layers) {
+          const buffer = buffers.get(name)
+          if (buffer === undefined) continue
+          const source = ctx.createBufferSource()
+          source.buffer = buffer
+          const gain = ctx.createGain()
+          gain.gain.value = prefs.volume * (SFX_GAIN[name] ?? 1)
+          source.connect(gain)
+          gain.connect(ctx.destination)
+          source.start(now + (SFX_DELAY[name] ?? 0) / 1000)
+        }
+      }
+
+      return { warm, play }
+    }
+
+    /** One player shared by every board in the window. */
+    const moveSounds = createMoveSounds()
+
+    /**
+     * Play the sound a move deserves.
+     *
+     * `ply` is the cheap way to spot a new move; a preview scrub does not change it,
+     * so replaying history stays silent. The information comes from the snapshot:
+     * the last history entry says whether a piece was taken, and the players say
+     * whether anyone is now in check.
+     */
+    function useMoveSound(view) {
+      const seen = useRef({ id: null, ply: -1 })
+      const [armed, setArmed] = useState(false)
+
+      // Audio cannot start before a gesture; the first pointer or key press arms it.
+      useEffect(() => {
+        if (armed) return undefined
+        const arm = () => {
+          setArmed(true)
+          moveSounds.warm()
+        }
+        window.addEventListener('pointerdown', arm, { once: true, passive: true })
+        window.addEventListener('keydown', arm, { once: true })
+        return () => {
+          window.removeEventListener('pointerdown', arm)
+          window.removeEventListener('keydown', arm)
+        }
+      }, [armed])
+
+      useEffect(() => {
+        const ply = typeof view?.ply === 'number' ? view.ply : 0
+        const previous = seen.current
+        seen.current = { id: view?.id ?? null, ply }
+
+        // A different match, or the first render, is not a move.
+        if (previous.id !== view?.id) return
+        if (ply <= previous.ply) return
+        if (view.status === 'finished' && ply === 0) return
+
+        const last = Array.isArray(view.history) && view.history.length > 0
+          ? view.history[view.history.length - 1]
+          : null
+        const captured = last !== null && last !== undefined && last.captured !== null
+        const checked = Array.isArray(view.players) && view.players.some((player) => player.inCheck === true)
+
+        // A check outranks a capture: the call matters more than the piece.
+        if (checked) moveSounds.play('check')
+        else if (captured) moveSounds.play('capture')
+        else moveSounds.play('land')
+      }, [view?.id, view?.ply, view?.status])
+
+      return null
+    }
+
     /** Remembered workspace choice, so a repeat match does not reset to a guess. */
     const WORKSPACE_KEY = 'dsh-arena.workspace.v1'
     /** Panel footprint used for clamping; keep in sync with the CSS width. */
@@ -78,6 +271,12 @@ window.__ModuleLoader__.load({
         removeMatch: 'Remove match',
         resign: 'Resign',
         chooseGame: 'Game',
+        soundTitle: 'Move sounds',
+        soundHint: 'A knock on every move; a capture and a check add their own voice. '
+          + 'A check takes precedence over a capture.',
+        soundToggle: 'Play sounds',
+        soundVolume: 'Volume',
+        soundTest: 'Preview',
         resignConfirm: 'Resign this match?',
         resignConfirmYes: 'Resign',
         resignConfirmNo: 'Cancel',
@@ -217,6 +416,12 @@ window.__ModuleLoader__.load({
         removeMatch: '移除对局',
         resign: '认输',
         chooseGame: '对局类型',
+        soundTitle: '对局音效',
+        soundHint: '每走一步都有落子声；吃子与将军会再叠一层语音。'
+          + '同一手既吃子又将军时，只播将军。',
+        soundToggle: '开启音效',
+        soundVolume: '音量',
+        soundTest: '试听',
         resignConfirm: '确定要认输吗？',
         resignConfirmYes: '确认认输',
         resignConfirmNo: '取消',
@@ -1516,6 +1721,19 @@ window.__ModuleLoader__.load({
       background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
       font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
     }
+    .arena-sound-controls {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+      justify-content: flex-end;
+    }
+    .arena-sound-volume {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 12px; color: var(--dsw-alias-label-secondary, #6b7280);
+    }
+    .arena-sound-volume input { width: 96px; }
+    .arena-sound-volume input:disabled { opacity: .45; }
+    .arena-sound-value {
+      font-variant-numeric: tabular-nums; min-width: 34px; text-align: right;
+    }
     .arena-setting-choice:hover {
       background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06));
       color: var(--dsw-alias-label-primary, #1a1a1a);
@@ -2778,6 +2996,9 @@ window.__ModuleLoader__.load({
       // Animation state derived from the board itself, so a replay or a fresh
       // load does not fire spurious bursts.
       const fx = useMoveEffects(shownBoard)
+      // Sound follows the match snapshot, not the animation hook: the snapshot
+      // knows whether a piece was taken and whether the move gave check.
+      useMoveSound(view)
       const lastMove = preview === null
         ? (view.history.length > 0 ? view.history[view.history.length - 1] : null)
         : preview.lastMove
@@ -3858,6 +4079,50 @@ window.__ModuleLoader__.load({
           }, status.text)))
     }
 
+    /**
+     * Sound preferences for this window.
+     *
+     * Kept in local storage rather than the arena store: whether a window makes
+     * noise is a property of the window, not of the matches it is showing.
+     */
+    function ArenaSoundSettings({ t }) {
+      const [prefs, setPrefs] = useState(() => readSoundPrefs())
+
+      const update = (next) => {
+        setPrefs(next)
+        writeSoundPrefs(next)
+      }
+
+      return h('div', { className: 'arena-setting' },
+        h('div', { className: 'arena-setting-copy' },
+          h('strong', null, t('soundTitle')),
+          h('p', null, t('soundHint'))),
+        h('div', { className: 'arena-sound-controls' },
+          h('button', {
+            type: 'button',
+            'aria-pressed': prefs.enabled,
+            className: prefs.enabled ? 'arena-setting-choice isSelected' : 'arena-setting-choice',
+            onClick: () => update({ ...prefs, enabled: !prefs.enabled }),
+          }, t('soundToggle')),
+          h('label', { className: 'arena-sound-volume' },
+            h('span', null, t('soundVolume')),
+            h('input', {
+              type: 'range',
+              min: 0,
+              max: 100,
+              step: 5,
+              value: Math.round(prefs.volume * 100),
+              disabled: !prefs.enabled,
+              onChange: (event) => update({ ...prefs, volume: Number(event.target.value) / 100 }),
+            }),
+            h('span', { className: 'arena-sound-value' }, `${Math.round(prefs.volume * 100)}%`)),
+          h('button', {
+            type: 'button',
+            className: 'arena-setting-choice',
+            onClick: () => moveSounds.play('check'),
+          }, t('soundTest'))))
+    }
+
     function ArenaPluginOptions({ t }) {
       const [, forceRender] = useState(0)
       useEffect(() => ARENA_STORE.subscribe(() => forceRender((value) => value + 1)), [])
@@ -3885,6 +4150,7 @@ window.__ModuleLoader__.load({
             className: current === choice.value ? 'arena-setting-choice isSelected' : 'arena-setting-choice',
             onClick: () => ARENA_STORE.setEntryStyle(choice.value),
           }, choice.label)))),
+        h(ArenaSoundSettings, { t }),
         h(ArenaPresetPicker, { t }),
         h(ArenaPromptSettings, { t }))
     }

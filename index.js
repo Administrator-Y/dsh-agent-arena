@@ -15,7 +15,7 @@
  * player's session log.
  */
 
-import { appendFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFile, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MatchStore, resolveDshHome } from './lib/store.js'
 import { ArenaEngine } from './lib/engine.js'
@@ -61,6 +61,19 @@ const ROUTES = {
   promptsReset: `${API_PREFIX}/prompts/reset`,
   promptsPreview: `${API_PREFIX}/prompts/preview`,
   agentPreset: `${API_PREFIX}/agent-preset`,
+  /* The three move sounds. Exact paths rather than a pattern: the window asks for
+     exactly these three, and an exact route cannot be walked to reach another
+     file. */
+  sfxLand: `${API_PREFIX}/sfx/land`,
+  sfxCapture: `${API_PREFIX}/sfx/capture`,
+  sfxCheck: `${API_PREFIX}/sfx/check`,
+}
+
+/** Sound files shipped with the bundle, keyed by the route that serves them. */
+const SFX_FILES = {
+  [ROUTES.sfxLand]: 'land.mp3',
+  [ROUTES.sfxCapture]: 'capture.mp3',
+  [ROUTES.sfxCheck]: 'check.mp3',
 }
 
 /** Largest accepted request body. */
@@ -503,6 +516,33 @@ function registerRoutes(ctx, { engine, ready, warn, promptSettings }) {
     } catch (error) {
       warn(`arena: could not register the route ${path}`, error)
     }
+  }
+
+  // A sound never changes between builds, so it is read once and kept in memory
+  // rather than hitting the disk on every landing.
+  const sfxCache = new Map()
+
+  for (const [path, file] of Object.entries(SFX_FILES)) {
+    register(path, async (req, res) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendMethodNotAllowed(res, 'GET, HEAD')
+      try {
+        let body = sfxCache.get(file)
+        if (body === undefined) {
+          body = await readFile(new URL(`./assets/sfx/${file}`, import.meta.url))
+          sfxCache.set(file, body)
+        }
+        res.statusCode = 200
+        res.setHeader('content-type', 'audio/mpeg')
+        res.setHeader('content-length', String(body.byteLength))
+        // The window re-fetches on every restart; letting the renderer cache them
+        // keeps the first landing of a session from waiting on the disk.
+        res.setHeader('cache-control', 'public, max-age=86400')
+        res.end(req.method === 'HEAD' ? undefined : body)
+      } catch (error) {
+        warn(`arena: could not serve ${file}`, error)
+        sendJson(res, 404, { ok: false, error: { code: 'not-found', message: 'sound not found' } })
+      }
+    })
   }
 
   const guarded = (handler) => async (req, res) => {
