@@ -63,6 +63,8 @@ const ROUTES = {
   agentPreset: `${API_PREFIX}/agent-preset`,
   /* A retired seat is archived, so opening it has to bring it back first. */
   reopen: `${API_PREFIX}/reopen`,
+  /* Seat conversations left behind by matches this build no longer remembers. */
+  cleanup: `${API_PREFIX}/cleanup`,
 }
 
 /** Largest accepted request body. */
@@ -358,6 +360,7 @@ export function apply(ctx) {
     engine,
     ready,
     warn,
+    trace,
     promptSettings,
   })
 
@@ -535,8 +538,30 @@ function wakeAndWait(ctx, sessionId, { text, matchId, side, waiters, abortContro
   })
 }
 
+/**
+ * The title of one session, or null when it has none yet.
+ *
+ * The list summary usually carries it, and the exact projection is the fallback -- a
+ * session that has never been titled is not one of ours, so a null answer simply
+ * leaves it alone.
+ *
+ * @param {object} ctx @param {object} summary
+ * @returns {Promise<string|null>}
+ */
+async function readSessionTitle(ctx, summary) {
+  const hint = summary?.projections?.values?.title
+  if (typeof hint === 'string' && hint !== '') return hint
+  try {
+    const exact = await ctx.sessionController.projections({ sessionId: summary.sessionId })
+    const value = exact?.values?.title
+    return typeof value === 'string' && value !== '' ? value : null
+  } catch {
+    return null
+  }
+}
+
 /** Register the JSON API used by the floating window. */
-function registerRoutes(ctx, { engine, ready, warn, promptSettings }) {
+function registerRoutes(ctx, { engine, ready, warn, trace = () => {}, promptSettings }) {
   const disposers = []
   const register = (path, handler) => {
     try {
@@ -841,6 +866,85 @@ function registerRoutes(ctx, { engine, ready, warn, promptSettings }) {
     // The reason is a stable code, never a sentence: the window localizes it.
     const view = await engine.abort(String(body.matchId ?? ''), 'user')
     sendJson(res, 200, { ok: true, match: view })
+  }))
+
+  /**
+   * Seat conversations that no live match is using.
+   *
+   * A seat is titled by this plugin and by nothing else, so a conversation whose
+   * title is one of the two seat names -- optionally with the match id this build
+   * appends -- is one of ours. A match that is still running keeps its seats out of
+   * the list, because those conversations are in use.
+   */
+  async function scanSeatSessions() {
+    const inUse = new Set()
+    for (const view of engine.listSnapshots()) {
+      if (view.status !== 'active') continue
+      for (const player of view.players ?? []) {
+        if (typeof player.sessionId === 'string') inUse.add(player.sessionId)
+      }
+    }
+
+    let summaries = []
+    try {
+      const listed = await ctx.sessionController.list({})
+      summaries = Array.isArray(listed?.items) ? listed.items : []
+    } catch (error) {
+      warn('arena: could not list sessions for cleanup', error)
+      return []
+    }
+
+    const found = []
+    for (const summary of summaries) {
+      const sessionId = summary?.sessionId
+      if (typeof sessionId !== 'string' || sessionId === '') continue
+      const title = await readSessionTitle(ctx, summary)
+      if (title === null) continue
+      // Exactly what `defaultAiName` writes, with or without this build's match id.
+      if (!/^(Red|Black) AI( · \S+)?$/.test(title)) continue
+      found.push({
+        sessionId,
+        title,
+        updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : null,
+        inUse: inUse.has(sessionId),
+      })
+    }
+    return found
+  }
+
+  register(ROUTES.cleanup, guarded(async (req, res) => {
+    if (req.method !== 'POST') return sendMethodNotAllowed(res, 'POST')
+    const body = await readJsonBody(req, res)
+    if (body === undefined) return
+
+    const candidates = await scanSeatSessions()
+    const wanted = Array.isArray(body.sessionIds)
+      ? new Set(body.sessionIds.filter((id) => typeof id === 'string'))
+      : null
+    const chosen = candidates.filter(
+      (entry) => !entry.inUse && (wanted === null || wanted.has(entry.sessionId)),
+    )
+
+    // `apply` is opt-in: a bare call is the inventory the window shows first.
+    let archived = 0
+    if (body.apply === true) {
+      for (const entry of chosen) {
+        try {
+          await ctx.workspaceRegistry.archiveSession(entry.sessionId, { stopActivity: true })
+          archived += 1
+        } catch (error) {
+          warn(`arena: could not archive the seat session ${entry.sessionId}`, error)
+        }
+      }
+      if (archived > 0) trace('seat cleanup', { archived })
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      candidates,
+      archivable: chosen.map((entry) => entry.sessionId),
+      archived,
+    })
   }))
 
   register(ROUTES.reopen, guarded(async (req, res) => {
