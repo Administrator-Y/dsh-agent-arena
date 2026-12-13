@@ -72,8 +72,9 @@ export const name = 'dsh-arena'
 /** Services this plugin needs before it can start. */
 export const inject = [
   'webServer',
-  'connection',
   'sessionController',
+  // The model catalogue moved out of `sessionController` in DSH 0.3.
+  'modelController',
   'agents',
   'sessions',
   'tools',
@@ -144,7 +145,7 @@ export function apply(ctx) {
     async listModels() {
       const now = Date.now()
       if (catalogCache.value !== null && now - catalogCache.at < CATALOG_TTL_MS) return catalogCache.value
-      const catalog = await ctx.sessionController.modelCatalog()
+      const catalog = await ctx.modelController.catalog()
       catalogCache = { at: now, value: catalog }
       return catalog
     },
@@ -505,8 +506,14 @@ function registerRoutes(ctx, { engine, ready, warn, promptSettings }) {
     }
   }
 
+  /* Authentication is not this plugin's business any more.
+   *
+   * Up to DSH 0.2 a route checked its caller itself through
+   * `connection.requestRejection`. DSH 0.3 removed that method and moved admission
+   * into `webServer.register`, where every route defaults to `auth: 'required'`.
+   * Keeping the old check did not merely go stale -- it refused every caller with a
+   * 403, because the method it probed for no longer exists on the service. */
   const guarded = (handler) => async (req, res) => {
-    if (rejected(ctx, req, res)) return
     try {
       await ready
       await handler(req, res)
@@ -815,27 +822,6 @@ function registerRoutes(ctx, { engine, ready, warn, promptSettings }) {
   }
 }
 
-/** Ask the connection service whether this request may proceed. */
-function rejected(ctx, req, res) {
-  const connection = ctx.get('connection')
-  if (connection === undefined || typeof connection.requestRejection !== 'function') {
-    // A profile without the connection service cannot authenticate browsers;
-    // refusing is safer than serving match state to an arbitrary caller.
-    res.statusCode = 403
-    res.end()
-    return true
-  }
-  let rejection
-  try {
-    rejection = connection.requestRejection(req)
-  } catch (error) {
-    rejection = 403
-  }
-  if (rejection === undefined || rejection === null) return false
-  res.statusCode = typeof rejection === 'number' ? rejection : 403
-  res.end()
-  return true
-}
 
 /** Write one JSON response. */
 function sendJson(res, status, payload) {
