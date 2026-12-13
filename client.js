@@ -1496,21 +1496,35 @@ window.__ModuleLoader__.load({
       --sq: calc(var(--fs-board-h) / 10);
     }
     /* The stage is the board's footprint plus anything that floats over it. */
-    /* One line above the board for both "why did nothing happen" and "your king is
-       attacked". It sits where the eye already is after a click. */
+    /* Float over the board, never above it.
+       This line used to be a sibling of the board and therefore took vertical space:
+       showing it shortened the column and pushed the board down, so the board sat in a
+       different place depending on whether anything was being said -- and differently
+       again in each mode. It is an overlay now, so the board never moves. Pointer
+       events pass through, because it must never swallow a move. */
     .arena-notice {
+      position: absolute;
+      top: 10px; left: 50%; transform: translateX(-50%);
+      z-index: 30;
       box-sizing: border-box;
-      margin: 0 0 8px; padding: 7px 12px;
-      border-radius: 8px;
-      font-size: 12.5px; line-height: 1.4;
+      max-width: calc(100% - 24px);
+      padding: 5px 12px;
+      border-radius: 999px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-size: 12px; line-height: 1.5;
       color: var(--ink-soft);
-      background: rgba(150, 120, 70, .10);
-      box-shadow: inset 0 0 0 1px var(--rule-soft);
+      background: rgba(255, 253, 246, .95);
+      box-shadow:
+        inset 0 0 0 1px var(--rule-soft),
+        0 2px 8px rgba(88, 62, 28, .14);
+      pointer-events: none;
     }
     .arena-notice-check {
       color: #8f231d;
-      background: rgba(176, 52, 44, .10);
-      box-shadow: inset 0 0 0 1px rgba(176, 52, 44, .28);
+      background: rgba(255, 250, 248, .96);
+      box-shadow:
+        inset 0 0 0 1px rgba(176, 52, 44, .30),
+        0 2px 8px rgba(140, 36, 28, .16);
       font-weight: 600;
     }
 
@@ -3201,7 +3215,6 @@ window.__ModuleLoader__.load({
           h('span', { className: 'arena-badge' }, hint)),
         h('div', { className: 'arena-main' },
           h('div', { className: 'arena-board-col' },
-            notice,
             h('div', { className: 'arena-board-stage' },
             h(Board, {
               board: shownBoard,
@@ -3221,6 +3234,7 @@ window.__ModuleLoader__.load({
               inCheck: myCheck,
               onRefused,
             }),
+            notice,
             resultOverlay,
             boardOverlay === undefined ? null : boardOverlay),
             h('div', { className: 'arena-meta arena-legend', style: { textAlign: 'center' } }, t('boardLegend'))),
