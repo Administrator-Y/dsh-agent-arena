@@ -356,6 +356,7 @@ window.__ModuleLoader__.load({
         promptMissingHint: 'Note: these placeholders are unused, so the model will not see them —',
         effortLabel: 'Reasoning',
         effortProviderDefault: 'Default',
+        effortDefaultNamed: 'Default ({value})',
         presetTitle: 'Match preset',
         presetHint: 'Which tools and prompt sections an AI session composes. Minimal carries no skill catalog and costs the least; Standard is complete but heavier. Applies to newly created matches.',
         presetFollow: 'Follow default',
@@ -503,6 +504,7 @@ window.__ModuleLoader__.load({
         promptMissingHint: '提示：模板未使用以下占位符，AI 可能看不到这些信息——',
         effortLabel: '推理等级',
         effortProviderDefault: '默认',
+        effortDefaultNamed: '默认（{value}）',
         presetTitle: '对局预设',
         presetHint: '决定 AI 会话加载哪些工具与提示。极简不含技能库，最省 token；标准功能完整但开销更大。仅影响新建立的对局。',
         presetFollow: '跟随默认',
@@ -2662,15 +2664,24 @@ window.__ModuleLoader__.load({
      * The reasoning-level row for one seat.
      *
      * Rendered only for a model that offers levels: a provider without them would
-     * otherwise show a dead control. The first chip is the model's own default,
-     * so leaving it selected preserves the pre-existing behaviour.
+     * otherwise show a dead control. The first chip means "follow whatever this
+     * model defaults to", and leaving it selected preserves the pre-existing
+     * behaviour: no effort is sent at all.
+     *
+     * That chip used to borrow the default's own name, which reads well until the
+     * default happens to be one of the listed levels -- the row then shows the same
+     * word twice, as if the same option were offered twice. It is named for what it
+     * does now, with the resolved level beside it for information.
      */
     function EffortRow({ option, value, onPick, t }) {
       const choices = effortChoicesOf(option)
       if (choices.length === 0) return null
-      const defaultLabel = option.reasoning?.defaultEffort === undefined
-        ? t('effortProviderDefault')
+      const resolvedDefault = option.reasoning?.defaultEffort === undefined
+        ? null
         : effortNameOf(option, option.reasoning.defaultEffort)
+      const defaultLabel = resolvedDefault === null
+        ? t('effortProviderDefault')
+        : t('effortDefaultNamed').replace('{value}', resolvedDefault)
       return h('div', { className: 'arena-field' },
         h('span', { className: 'arena-label' }, t('effortLabel')),
         h('div', { className: 'arena-tabs' },
