@@ -925,6 +925,43 @@ window.__ModuleLoader__.load({
      * `board` is a 90-slot array of `{s, t}` or null, indexed `y * 9 + x` with
      * y 0 at Red's back rank.
      */
+    /**
+     * One counter, drawn one way.
+     *
+     * The board and the captured tray both show pieces, and they have to look like
+     * the same set. The tray used to be its own styled box -- a radius, a gradient, a
+     * shadow -- which read as a different kind of object sitting next to the board's
+     * carved discs. Every counter in the window is drawn here now, so the two cannot
+     * drift apart again.
+     *
+     * @param {string} side 'red' or 'black'
+     * @param {string} type piece letter, e.g. 'K'
+     * @param {string} [extraClass] class names for hover, check or sizing
+     */
+    function renderCounter(side, type, extraClass = '') {
+      const glyph = GLYPHS[type]?.[side] ?? '?'
+      return h('span', {
+        className: `arena-piece arena-piece-${side}${extraClass === '' ? '' : ` ${extraClass}`}`,
+        'aria-hidden': true,
+      }, h('svg', {
+        className: 'arena-piece-svg',
+        viewBox: '0 0 100 100',
+        preserveAspectRatio: 'xMidYMid meet',
+        focusable: 'false',
+      },
+      // The disc, the rim and its hairline are all circles in this coordinate
+      // space, so they can never disagree with each other or with the box.
+      h('circle', { className: 'arena-piece-disc', cx: 50, cy: 50, r: 50 }),
+      h('circle', { className: 'arena-piece-rim', cx: 50, cy: 50, r: 46 }),
+      h('circle', { className: 'arena-piece-hair', cx: 50, cy: 50, r: 41 }),
+      h('text', {
+        className: 'arena-piece-glyph',
+        x: 50, y: 50,
+        textAnchor: 'middle',
+        dominantBaseline: 'central',
+      }, glyph)))
+    }
+
     function Board({
       board, legalMoves, blockedMoves, interactive, selected, onSelect, onRefused,
       label, lastMove, animating, fx, checkSide, inCheck,
@@ -982,7 +1019,6 @@ window.__ModuleLoader__.load({
           const selectable = interactive
             && (originTargets.has(name) || (selected !== null && (isTarget || isForbidden)))
           const occupant = piece !== null && piece !== undefined ? piece : null
-          const glyph = occupant === null ? '' : (GLYPHS[occupant.t]?.[occupant.s] ?? '?')
           // A target square that already holds a piece is a capture, and is marked
           // with a ring so taking is never confused with moving to an empty point.
           const isTake = isTarget && occupant !== null
@@ -1012,28 +1048,14 @@ window.__ModuleLoader__.load({
             },
             onMouseEnter: () => setHover(name),
             onMouseLeave: () => setHover((current) => (current === name ? null : current)),
-          }, occupant === null ? null : h('span', {
-            className: `arena-piece arena-piece-${occupant.s}${
-              hover === name ? ' arena-piece-hover' : ''}${
-              kingInCheck ? ' arena-piece-check' : ''}`,
-            'aria-hidden': true,
-          }, h('svg', {
-            className: 'arena-piece-svg',
-            viewBox: '0 0 100 100',
-            preserveAspectRatio: 'xMidYMid meet',
-            focusable: 'false',
-          },
-          // The disc, the rim and its hairline are all circles in this coordinate
-          // space, so they can never disagree with each other or with the box.
-          h('circle', { className: 'arena-piece-disc', cx: 50, cy: 50, r: 50 }),
-          h('circle', { className: 'arena-piece-rim', cx: 50, cy: 50, r: 46 }),
-          h('circle', { className: 'arena-piece-hair', cx: 50, cy: 50, r: 41 }),
-          h('text', {
-            className: 'arena-piece-glyph',
-            x: 50, y: 50,
-            textAnchor: 'middle',
-            dominantBaseline: 'central',
-          }, glyph)))))
+          }, occupant === null ? null : renderCounter(
+            occupant.s,
+            occupant.t,
+            [
+              hover === name ? 'arena-piece-hover' : '',
+              kingInCheck ? 'arena-piece-check' : '',
+            ].filter(Boolean).join(' '),
+          )))
         }
       }
 
@@ -2225,19 +2247,16 @@ window.__ModuleLoader__.load({
       display: flex; flex-wrap: wrap; gap: 2px; align-items: center;
       margin-top: 4px;
     }
+    /* A tray chip is a board counter at 18px, not a box that resembles one. The
+       descendant rules override the board's cell-derived size for this slot only. */
     .arena-tray-piece {
-      width: 18px; height: 18px; flex: 0 0 18px;
-      border-radius: 50%;
-      display: inline-flex; align-items: center; justify-content: center;
-      font-family: "KaiTi", "STKaiti", "Kaiti SC", "Songti SC", "SimSun", serif;
-      font-size: 10.5px; font-weight: 700; line-height: 1;
-      background: radial-gradient(circle at 34% 26%, #fffdf6, #f0e2c6 55%, #ddc8a4 100%);
-      box-shadow:
-        inset 0 0 0 1px rgba(140, 102, 54, .34),
-        0 1px 1px rgba(88, 62, 28, .18);
+      display: inline-flex; flex: 0 0 18px;
+      width: 18px; height: 18px;
     }
-    .arena-tray-red { color: #a8231f; }
-    .arena-tray-black { color: #2b2b2b; }
+    .arena-tray-piece .arena-piece {
+      width: 100%; height: 100%;
+      filter: drop-shadow(0 1px 1px rgba(88, 62, 28, .30));
+    }
 
     /* 棋子: carved wooden discs on paper. Both sides share the same warm body so
        the board reads as one material; only the engraved glyph and its ring carry
@@ -2635,9 +2654,8 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'arena-tray', title: t('captured') },
         taken.map((piece, index) => h('span', {
           key: `${piece.s}${piece.t}${index}`,
-          className: `arena-tray-piece arena-tray-${piece.s}`,
-          'aria-hidden': true,
-        }, GLYPHS[piece.t]?.[piece.s] ?? '?')))
+          className: 'arena-tray-piece',
+        }, renderCounter(piece.s, piece.t))))
     }
 
     /**
