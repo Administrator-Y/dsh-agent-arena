@@ -375,6 +375,7 @@ window.__ModuleLoader__.load({
         dismissHint: 'Click anywhere to dismiss',
         matchesEmpty: 'No matches yet.',
         presetNameStandard: 'Standard',
+      presetNameChat: 'Chat',
         presetNameMinimal: 'Minimal',
         presetNamePtc: 'PTC',
         presetNameCordis: 'Cordis',
@@ -528,6 +529,7 @@ window.__ModuleLoader__.load({
         dismissHint: '点击任意处关闭',
         matchesEmpty: '还没有对局。',
         presetNameStandard: '标准模式',
+      presetNameChat: '聊天模式',
         presetNameMinimal: '极简模式',
         presetNamePtc: 'PTC 模式',
         presetNameCordis: '创造模式',
@@ -4164,6 +4166,10 @@ window.__ModuleLoader__.load({
      */
     const PRESET_LABELS = {
       standard: 'presetNameStandard',
+      // DSH ships this one without a name of its own, so the roster can only offer
+      // the id. Listed here because it is a built-in; a preset this plugin has never
+      // seen still falls back to its own name, then to a readable id.
+      chat: 'presetNameChat',
       minimal: 'presetNameMinimal',
       ptc: 'presetNamePtc',
       cordis: 'presetNameCordis',
