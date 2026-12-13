@@ -33,6 +33,7 @@ window.__ModuleLoader__.load({
       agentPreset: 'dsh-arena/api/agent-preset',
       reopen: 'dsh-arena/api/reopen',
       retirement: 'dsh-arena/api/retirement',
+      timeout: 'dsh-arena/api/timeout',
     }
     /* ---- move sounds -------------------------------------------------------
        A landing is always heard. A capture adds its own voice, and a check adds
@@ -284,6 +285,18 @@ window.__ModuleLoader__.load({
         chooseGame: 'Game',
         forbidHint: 'That move would leave your king in check',
         inCheckHint: 'Your king is in check',
+        timeoutTitle: 'Turn timeout',
+        timeoutHint: 'How long one side may think before the arena acts. 0 means no limit: the match waits for as long as it takes.',
+        timeoutMinutes: 'Minutes (0 = no limit)',
+        timeoutAction: 'When time runs out',
+        timeoutWait: 'Wait',
+        timeoutWaitHint: 'Mark the seat as timed out and leave the match here. Open that session to ask it to move again, or abort the match.',
+        timeoutForfeit: 'Forfeit',
+        timeoutForfeitHint: 'End the match and award it to the other side.',
+        timeoutRetry: 'Retry',
+        timeoutRetryHint: 'Wake the seat again; after the last attempt the match is awarded to the other side.',
+        timeoutRetries: 'Retries',
+        timeoutSaved: 'Saved. Applies from the next turn.',
         retirementTitle: 'Seat conversations after a match',
         retirementHint: 'Each AI seat is an ordinary conversation in your workspace. Keeping them is the default; archiving hides the finished match\'s seats and the match card brings them back. Nothing is ever deleted.',
         retirementKeep: 'Keep',
@@ -438,6 +451,18 @@ window.__ModuleLoader__.load({
         chooseGame: '对局类型',
         forbidHint: '这一步会被将军',
         inCheckHint: '你正被将军',
+        timeoutTitle: '落子超时',
+        timeoutHint: '一方思考多久之后由竞技场处理。填 0 表示不限制：对局会一直等下去。',
+        timeoutMinutes: '分钟数（0 = 不限制）',
+        timeoutAction: '超时后',
+        timeoutWait: '等待',
+        timeoutWaitHint: '把该席位标为超时，对局停在原地。可打开该会话让它重新落子，或中止对局。',
+        timeoutForfeit: '判负',
+        timeoutForfeitHint: '结束对局，判另一方获胜。',
+        timeoutRetry: '自动重试',
+        timeoutRetryHint: '重新唤醒该席位；用完次数后判另一方获胜。',
+        timeoutRetries: '重试次数',
+        timeoutSaved: '已保存。下一回合生效。',
         retirementTitle: '对局结束后的 AI 会话',
         retirementHint: '每个 AI 座位都是工作区里一个普通会话。默认保留；选归档会把已结束对局的座位从侧边栏隐藏，点对局卡片可以再打开。任何情况下都不会删除。',
         retirementKeep: '保留',
@@ -1841,6 +1866,13 @@ window.__ModuleLoader__.load({
       background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
       font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
     }
+    .arena-timeout-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    .arena-timeout-field {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 12px; color: var(--dsw-alias-label-secondary, #6b7280);
+    }
+    .arena-timeout-number { width: 92px; }
+    .arena-setting-hint { margin: 6px 0 0; font-size: 11.5px; color: var(--ink-soft); }
     .arena-sound-controls {
       display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
       justify-content: flex-end;
@@ -4357,6 +4389,116 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * How long a seat may think, and what happens when it stops thinking.
+     *
+     * The timeout is a policy, not a constant: an unattended model that stalls should
+     * not decide a match by itself, and some users would rather wait forever than see a
+     * game awarded on a clock. Zero is therefore a real option, not an error.
+     */
+    function ArenaTimeoutSettings({ t }) {
+      const [state, setState] = useState({ phase: 'loading' })
+      const [draft, setDraft] = useState({ minutes: '10', action: 'wait', retries: '2' })
+      const [saved, setSaved] = useState(null)
+
+      useEffect(() => {
+        let live = true
+        api(ROUTES.timeout, {}, t)
+          .then((payload) => {
+            if (!live) return
+            setDraft({
+              minutes: String(Math.round((payload?.timeoutMs ?? 0) / 60000)),
+              action: payload?.action ?? 'wait',
+              retries: String(payload?.retryCount ?? 2),
+            })
+            setState({ phase: 'ready', limits: payload })
+          })
+          .catch(() => { if (live) setState({ phase: 'ready', limits: null }) })
+        return () => { live = false }
+      }, [t])
+
+      const save = async (next) => {
+        setDraft(next)
+        const minutes = Number(next.minutes)
+        try {
+          const payload = await api(ROUTES.timeout, {
+            method: 'POST',
+            body: {
+              // 0 is "no limit"; anything unparsable keeps the previous value by being
+              // sent as the number the input already shows.
+              timeoutMs: Number.isFinite(minutes) ? Math.max(0, minutes) * 60000 : undefined,
+              action: next.action,
+              retryCount: Number(next.retries),
+            },
+          }, t)
+          setSaved(payload)
+          setState((current) => ({ ...current, limits: { ...current.limits, ...payload } }))
+        } catch (error) {
+          setState({ phase: 'error', message: error instanceof Error ? error.message : String(error) })
+        }
+      }
+
+      const actions = [
+        { value: 'wait', label: t('timeoutWait'), hint: t('timeoutWaitHint') },
+        { value: 'forfeit', label: t('timeoutForfeit'), hint: t('timeoutForfeitHint') },
+        { value: 'retry', label: t('timeoutRetry'), hint: t('timeoutRetryHint') },
+      ]
+      const active = actions.find((entry) => entry.value === draft.action) ?? actions[0]
+      const maxMinutes = Math.round((state.limits?.maxTimeoutMs ?? 14400000) / 60000)
+
+      return h('div', { className: 'arena-setting arena-cleanup-panel' },
+        h('div', { className: 'arena-setting-copy' },
+          h('strong', null, t('timeoutTitle')),
+          h('p', null, t('timeoutHint'))),
+        h('div', { className: 'arena-timeout-row' },
+          h('label', { className: 'arena-timeout-field' },
+            h('span', null, t('timeoutMinutes')),
+            h('input', {
+              type: 'number',
+              min: 0,
+              max: maxMinutes,
+              step: 1,
+              className: 'arena-input arena-timeout-number',
+              value: draft.minutes,
+              disabled: state.phase === 'loading',
+              onChange: (event) => {
+                const value = event.target.value
+                // Save on blur rather than on each keystroke: typing "10" would
+                // otherwise store "1" first and restart the clock under a live turn.
+                setDraft((current) => ({ ...current, minutes: value }))
+              },
+              onBlur: () => { void save(draft) },
+            }))),
+        h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('timeoutAction') },
+          actions.map((entry) => h('button', {
+            key: entry.value,
+            type: 'button',
+            role: 'radio',
+            'aria-checked': draft.action === entry.value,
+            className: draft.action === entry.value
+              ? 'arena-setting-choice isSelected'
+              : 'arena-setting-choice',
+            onClick: () => { void save({ ...draft, action: entry.value }) },
+          }, entry.label))),
+        h('p', { className: 'arena-setting-hint' }, active.hint),
+        draft.action === 'retry'
+          ? h('label', { className: 'arena-timeout-field' },
+            h('span', null, t('timeoutRetries')),
+            h('input', {
+              type: 'number',
+              min: 0,
+              max: state.limits?.maxRetryCount ?? 10,
+              step: 1,
+              className: 'arena-input arena-timeout-number',
+              value: draft.retries,
+              onChange: (event) => setDraft((current) => ({ ...current, retries: event.target.value })),
+              onBlur: () => { void save(draft) },
+            }))
+          : null,
+        saved === null ? null : h('p', { className: 'arena-setting-ok' }, t('timeoutSaved')),
+        state.phase === 'error' ? h('p', { className: 'arena-setting-warn' }, state.message) : null)
+    }
+
+    /**
      * What happens to a seat's conversation when its match ends.
      *
      * Kept in the Host's settings document rather than the window, so the choice
@@ -4438,6 +4580,7 @@ window.__ModuleLoader__.load({
             className: current === choice.value ? 'arena-setting-choice isSelected' : 'arena-setting-choice',
             onClick: () => ARENA_STORE.setEntryStyle(choice.value),
           }, choice.label)))),
+        h(ArenaTimeoutSettings, { t }),
         h(ArenaRetirementSettings, { t }),
         h(ArenaSoundSettings, { t }),
         h(ArenaPresetPicker, { t }),

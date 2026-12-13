@@ -3,3 +3,7 @@ dist/
 notes/
 *.tgz
 *.zip
+
+# One-off analysis scripts, kept out of the bundle and the history.
+xq*.py
+*.py

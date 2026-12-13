@@ -29,7 +29,14 @@ import {
   MOVE_TOOL,
   RESIGN_TOOL,
 } from './lib/players.js'
-import { RETIREMENT_CHOICES, PromptSettingsStore } from './lib/settings.js'
+import {
+  DEFAULT_TIMEOUT_MS,
+  MAX_RETRY_COUNT,
+  MAX_TIMEOUT_MS,
+  RETIREMENT_CHOICES,
+  TIMEOUT_ACTIONS,
+  PromptSettingsStore,
+} from './lib/settings.js'
 import {
   MAX_PROMPT_CHARS,
   PLACEHOLDERS,
@@ -65,6 +72,8 @@ const ROUTES = {
   reopen: `${API_PREFIX}/reopen`,
   /* What happens to a seat's conversation when its match ends. */
   retirement: `${API_PREFIX}/retirement`,
+  /* The turn timeout and what happens when it runs out. */
+  timeout: `${API_PREFIX}/timeout`,
 }
 
 /** Largest accepted request body. */
@@ -288,6 +297,7 @@ export function apply(ctx) {
         waiters: waiting,
         abortControllers,
         isCurrent,
+        promptSettings,
         warn,
         trace,
       })
@@ -338,6 +348,9 @@ export function apply(ctx) {
   const engine = new ArenaEngine({
     // Every game this arena can host; see lib/games.js.
     rulesById: GAMES,
+    // Read on every turn, so changing the policy affects the next turn rather than the
+    // next restart.
+    timeoutPolicy: () => promptSettings.getTimeout(),
     store,
     host,
     warn: (message, error) => warn(message, error),
@@ -449,7 +462,9 @@ async function createPlayerSession(ctx, { workspaceId, side, matchId, agentPrese
  * `turn/end` event is the completion signal; the match position is the
  * authoritative "did it move" signal.
  */
-function wakeAndWait(ctx, sessionId, { text, matchId, side, waiters, abortControllers, isCurrent, warn, trace = () => {} }) {
+function wakeAndWait(ctx, sessionId, {
+  text, matchId, side, waiters, abortControllers, isCurrent, promptSettings, warn, trace = () => {},
+}) {
   return new Promise((resolve, reject) => {
     let settled = false
     let timer
@@ -501,18 +516,24 @@ function wakeAndWait(ctx, sessionId, { text, matchId, side, waiters, abortContro
       finish({ moved: false })
     })
 
-    const timeoutMs = 10 * 60 * 1000
-    timer = setTimeout(() => {
-      warn(`arena: the ${side} player did not finish its turn within ${Math.round(timeoutMs / 60000)} minutes`)
-      abandonAdmission()
-      try {
-        ctx.sessionController.cancel({ sessionId })
-      } catch (error) {
-        warn('arena: cancelling a stalled player turn failed', error)
-      }
-      finish({ moved: false })
-    }, timeoutMs)
-    timer?.unref?.()
+    /* A seat that never answers must not hold the match forever, but the limit is the
+       user's: 0 means they would rather wait indefinitely than have a match decided by a
+       clock. `timedOut` is reported so the coordinator can apply their chosen policy
+       (wait, forfeit, or retry) instead of this layer deciding for them. */
+    const timeoutMs = promptSettings.getTimeout().timeoutMs
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        warn(`arena: the ${side} player did not finish its turn within ${Math.round(timeoutMs / 60000)} minutes`)
+        abandonAdmission()
+        try {
+          ctx.sessionController.cancel({ sessionId })
+        } catch (error) {
+          warn('arena: cancelling a stalled player turn failed', error)
+        }
+        finish({ moved: false, timedOut: true })
+      }, timeoutMs)
+      timer?.unref?.()
+    }
 
     // Admit the prompt. `prompt(request, signal)` reads the signal before it
     // does anything else, so a real AbortSignal is mandatory; it also resumes a
@@ -541,7 +562,28 @@ function wakeAndWait(ctx, sessionId, { text, matchId, side, waiters, abortContro
   })
 }
 
-/** Register the JSON API used by the floating window. *//** Register the JSON API used by the floating window. */
+/**
+ * The timeout policy as the window reads it.
+ *
+ * Bounds travel with it so the panel's number inputs can agree with the store without
+ * duplicating the limits.
+ *
+ * @param {object} promptSettings
+ */
+function timeoutPayload(promptSettings) {
+  const current = promptSettings.getTimeout()
+  return {
+    timeoutMs: current.timeoutMs,
+    action: current.action,
+    retryCount: current.retryCount,
+    actions: TIMEOUT_ACTIONS,
+    defaultTimeoutMs: DEFAULT_TIMEOUT_MS,
+    maxTimeoutMs: MAX_TIMEOUT_MS,
+    maxRetryCount: MAX_RETRY_COUNT,
+  }
+}
+
+/** Register the JSON API used by the floating window. */
 function registerRoutes(ctx, { engine, ready, warn, trace = () => {}, promptSettings }) {
   const disposers = []
   const register = (path, handler) => {
@@ -872,6 +914,30 @@ function registerRoutes(ctx, { engine, ready, warn, trace = () => {}, promptSett
     const selected = await promptSettings.saveRetirement(requested)
     trace('retirement choice saved', selected)
     sendJson(res, 200, { ok: true, selected })
+  }))
+
+  register(ROUTES.timeout, guarded(async (req, res) => {
+    if (req.method === 'GET') {
+      sendJson(res, 200, { ok: true, ...timeoutPayload(promptSettings) })
+      return
+    }
+    if (req.method !== 'POST') return sendMethodNotAllowed(res, 'GET, POST')
+    const body = await readJsonBody(req, res)
+    if (body === undefined) return
+    if (body?.action !== undefined && !TIMEOUT_ACTIONS.includes(body.action)) {
+      sendJson(res, 400, {
+        ok: false,
+        error: { code: 'bad-request', message: `action must be one of ${TIMEOUT_ACTIONS.join(', ')}` },
+      })
+      return
+    }
+    const saved = await promptSettings.saveTimeout({
+      timeoutMs: body?.timeoutMs,
+      action: body?.action,
+      retryCount: body?.retryCount,
+    })
+    trace('timeout policy saved', saved)
+    sendJson(res, 200, { ok: true, ...saved })
   }))
 
   register(ROUTES.reopen, guarded(async (req, res) => {
