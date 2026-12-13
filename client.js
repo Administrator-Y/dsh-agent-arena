@@ -437,7 +437,7 @@ window.__ModuleLoader__.load({
         resign: '认输',
         chooseGame: '对局类型',
         forbidHint: '这一步会被将军',
-        inCheckHint: '你的帅正被将军',
+        inCheckHint: '你正被将军',
         retirementTitle: '对局结束后的 AI 会话',
         retirementHint: '每个 AI 座位都是工作区里一个普通会话。默认保留；选归档会把已结束对局的座位从侧边栏隐藏，点对局卡片可以再打开。任何情况下都不会删除。',
         retirementKeep: '保留',
@@ -3149,6 +3149,13 @@ window.__ModuleLoader__.load({
         return () => window.clearTimeout(timer)
       }, [refused])
 
+      /* A check is announced when it happens, not for as long as it lasts.
+         A banner that stays until the player moves reads as a stuck control -- the
+         card already carries a permanent 「将军」 badge, so the transient line only has
+         to draw the eye once. */
+      const [checkNotice, setCheckNotice] = useState(false)
+      const myCheckRef = useRef(false)
+
       // Animation state derived from the board itself, so a replay or a fresh
       // load does not fire spurious bursts.
       const fx = useMoveEffects(shownBoard)
@@ -3168,14 +3175,30 @@ window.__ModuleLoader__.load({
       const myCheck = checkingPlayer !== null && humanTurn
         && sides.includes(checkingPlayer.side)
 
-      /* One strip answers both questions: "why did nothing happen" and "why is every
-         move restricted". A refused click wins when both apply, because it is the more
-         immediate thing and it is transient. */
-      const notice = myCheck
-        ? h('div', { className: 'arena-notice arena-notice-check', role: 'status' },
-          t('inCheckHint'))
-        : refused !== 0
-          ? h('div', { className: 'arena-notice', role: 'status' }, t('forbidHint'))
+      // Arm the announcement whenever this side becomes checked, and clear it after a
+      // few seconds. A session that opens already in check announces once.
+      useEffect(() => {
+        const was = myCheckRef.current
+        myCheckRef.current = myCheck
+        if (!myCheck) {
+          setCheckNotice(false)
+          return undefined
+        }
+        // Re-announce only on the transition, not on every render while it holds.
+        if (was) return undefined
+        setCheckNotice(true)
+        const timer = window.setTimeout(() => setCheckNotice(false), 2600)
+        return () => window.clearTimeout(timer)
+      }, [myCheck])
+
+      /* One line answers both questions: "why did nothing happen" and "you are being
+         checked". A refused click wins when both apply, because it is the more immediate
+         thing and it is the one the player just caused. */
+      const notice = refused !== 0
+        ? h('div', { className: 'arena-notice', role: 'status' }, t('forbidHint'))
+        : checkNotice
+          ? h('div', { className: 'arena-notice arena-notice-check', role: 'status' },
+            t('inCheckHint'))
           : null
 
       // One headline and one hint: repeating "进行中" on both ends wastes the row.
