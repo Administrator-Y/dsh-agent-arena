@@ -31,6 +31,7 @@ window.__ModuleLoader__.load({
       promptsReset: 'dsh-arena/api/prompts/reset',
       promptsPreview: 'dsh-arena/api/prompts/preview',
       agentPreset: 'dsh-arena/api/agent-preset',
+      reopen: 'dsh-arena/api/reopen',
     }
     /* ---- move sounds -------------------------------------------------------
        A landing is always heard. A capture adds its own voice, and a check adds
@@ -4315,12 +4316,34 @@ window.__ModuleLoader__.load({
         )
 
         /** Open a player's own session as a normal conversation. */
+        /**
+         * Open one seat's conversation.
+         *
+         * A seat is archived when its match ends, so opening it has to bring it back
+         * first -- otherwise the click leads to a conversation the sidebar no longer
+         * shows and the user cannot find it again. Unarchiving an active seat is a
+         * no-op, so this runs for every seat rather than only retired ones.
+         */
         const onOpenSession = (sessionId) => {
-          try {
-            ctx.uiWorkspace.openSession(sessionId)
-          } catch (failure) {
-            console.warn('[dsh-arena] could not open the player session', failure)
+          let opened = false
+          const open = () => {
+            if (opened) return
+            opened = true
+            try {
+              ctx.uiWorkspace.openSession(sessionId)
+            } catch (failure) {
+              console.warn('[dsh-arena] could not open the player session', failure)
+            }
           }
+          // A slow Host must not make the click feel dead; the conversation is
+          // readable either way, so open after a short wait regardless.
+          const timer = window.setTimeout(open, 1200)
+          api(ROUTES.reopen, { method: 'POST', body: { sessionId } })
+            .catch(() => {})
+            .then(() => {
+              window.clearTimeout(timer)
+              open()
+            })
         }
 
         // The one fixed place the arena is opened from, beside the sidebar's foot

@@ -61,6 +61,8 @@ const ROUTES = {
   promptsReset: `${API_PREFIX}/prompts/reset`,
   promptsPreview: `${API_PREFIX}/prompts/preview`,
   agentPreset: `${API_PREFIX}/agent-preset`,
+  /* A retired seat is archived, so opening it has to bring it back first. */
+  reopen: `${API_PREFIX}/reopen`,
 }
 
 /** Largest accepted request body. */
@@ -141,6 +143,18 @@ export function apply(ctx) {
   /** Live prompt-admission signals, aborted when the arena unloads. */
   const abortControllers = new Set()
 
+  /**
+   * The title a seat's conversation carries in the workspace list.
+   *
+   * The seat name alone repeats across matches -- every game has a "Black AI" -- and
+   * the user has no way to tell which conversation belongs to which game. The match
+   * id is short and stable, so it disambiguates without making the row unreadable.
+   */
+  function seatSessionTitle(playerName, matchId) {
+    const name = typeof playerName === 'string' && playerName !== '' ? playerName : 'AI'
+    return typeof matchId === 'string' && matchId !== '' ? `${name} · ${matchId}` : name
+  }
+
   const host = {
     async listModels() {
       const now = Date.now()
@@ -184,7 +198,7 @@ export function apply(ctx) {
         trace(`${side} model pinned`, `${model.provider}/${model.model}`)
       }
       try {
-        await ctx.sessionController.rename({ sessionId, title: playerName })
+        await ctx.sessionController.rename({ sessionId, title: seatSessionTitle(playerName, matchId) })
       } catch (error) {
         warn('arena: could not rename the player session', error)
       }
@@ -285,6 +299,32 @@ export function apply(ctx) {
 
     changed() {
       // The client polls; nothing to push from here yet.
+    },
+
+    /**
+     * Hand a finished match's seat conversations back to the workspace.
+     *
+     * A seat is an ordinary conversation in the user's workspace, so leaving it in
+     * place buries their own sessions under identically named entries that never go
+     * away. Archiving is the only non-destructive option: the Host has no delete for
+     * sessions, and an archived conversation keeps its transcript and can be brought
+     * back from the archive (the window does that when a match card is opened).
+     */
+    async retirePlayers(match, reason) {
+      for (const player of match.players ?? []) {
+        if (player.kind !== 'ai') continue
+        const sessionId = player.sessionId
+        if (typeof sessionId !== 'string' || sessionId === '') continue
+        try {
+          // A seat can still be mid-turn when a match is aborted, and archiving a
+          // live session is refused unless the archive is allowed to stop it.
+          await ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
+          trace(`${player.side} seat archived`, { sessionId, matchId: match.id, reason })
+        } catch (error) {
+          // Cleanup is a courtesy: a Host that refuses it must not fail the match.
+          warn(`arena: could not archive the ${player.side} seat session`, error)
+        }
+      }
     },
   }
 
@@ -801,6 +841,25 @@ function registerRoutes(ctx, { engine, ready, warn, promptSettings }) {
     // The reason is a stable code, never a sentence: the window localizes it.
     const view = await engine.abort(String(body.matchId ?? ''), 'user')
     sendJson(res, 200, { ok: true, match: view })
+  }))
+
+  register(ROUTES.reopen, guarded(async (req, res) => {
+    if (req.method !== 'POST') return sendMethodNotAllowed(res, 'POST')
+    const body = await readJsonBody(req, res)
+    if (body === undefined) return
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
+    if (sessionId === '') {
+      sendJson(res, 400, { ok: false, error: { code: 'bad-request', message: 'sessionId is required' } })
+      return
+    }
+    // Unarchiving an id that is not archived is a no-op, so opening a live seat is
+    // exactly as cheap as opening a retired one.
+    try {
+      await ctx.workspaceRegistry.unarchiveSession(sessionId)
+    } catch (error) {
+      warn('arena: could not restore the seat session', error)
+    }
+    sendJson(res, 200, { ok: true })
   }))
 
   register(ROUTES.forget, guarded(async (req, res) => {
