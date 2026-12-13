@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
       promptsPreview: 'dsh-arena/api/prompts/preview',
       agentPreset: 'dsh-arena/api/agent-preset',
       reopen: 'dsh-arena/api/reopen',
-      cleanup: 'dsh-arena/api/cleanup',
+      retirement: 'dsh-arena/api/retirement',
     }
     /* ---- move sounds -------------------------------------------------------
        A landing is always heard. A capture adds its own voice, and a check adds
@@ -284,14 +284,11 @@ window.__ModuleLoader__.load({
         chooseGame: 'Game',
         forbidHint: 'That move would leave your king in check',
         inCheckHint: 'Your king is in check',
-        cleanupTitle: 'Leftover seat sessions',
-        cleanupHint: 'Each AI seat is a real conversation. Finished matches used to leave theirs behind, so old ones sit in the sidebar under the same name. Archiving hides them; nothing is deleted and they can be restored from the archive.',
-        cleanupScan: 'Find leftovers',
-        cleanupEmpty: 'No leftover seat sessions found.',
-        cleanupFound: '{count} found',
-        cleanupArchive: 'Archive selected',
-        cleanupDone: 'Archived {count}.',
-        cleanupInUse: 'in use',
+        retirementTitle: 'Seat conversations after a match',
+        retirementHint: 'Each AI seat is an ordinary conversation in your workspace. Keeping them is the default; archiving hides the finished match\'s seats and the match card brings them back. Nothing is ever deleted.',
+        retirementKeep: 'Keep',
+        retirementArchive: 'Archive',
+        retirementSaved: 'Saved.',
         soundTitle: 'Move sounds',
         soundHint: 'A knock on every move; a capture and a check add their own voice. '
           + 'A check takes precedence over a capture.',
@@ -440,14 +437,11 @@ window.__ModuleLoader__.load({
         chooseGame: '对局类型',
         forbidHint: '这一步会被将军',
         inCheckHint: '你的帅正被将军',
-        cleanupTitle: '残留的座位会话',
-        cleanupHint: '每个 AI 座位都是一个真实会话。已结束的对局以前不会回收它们，所以侧边栏里会积下同名的旧会话。归档只是隐藏，不删除，之后可从归档恢复。',
-        cleanupScan: '查找残留',
-        cleanupEmpty: '没有找到残留的座位会话。',
-        cleanupFound: '找到 {count} 个',
-        cleanupArchive: '归档所选',
-        cleanupDone: '已归档 {count} 个。',
-        cleanupInUse: '使用中',
+        retirementTitle: '对局结束后的 AI 会话',
+        retirementHint: '每个 AI 座位都是工作区里一个普通会话。默认保留；选归档会把已结束对局的座位从侧边栏隐藏，点对局卡片可以再打开。任何情况下都不会删除。',
+        retirementKeep: '保留',
+        retirementArchive: '归档',
+        retirementSaved: '已保存。',
         soundTitle: '对局音效',
         soundHint: '每走一步都有落子声；吃子与将军会再叠一层语音。'
           + '同一手既吃子又将军时，只播将军。',
@@ -1830,31 +1824,6 @@ window.__ModuleLoader__.load({
       border: 0; border-radius: var(--dsw-radius-xs, 6px);
       background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
       font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
-    }
-    /* The clean-up panel stacks its list under the buttons. Distinct from
-       .arena-setting-stack, which the prompt editor already uses. */
-    .arena-cleanup-panel {
-      display: flex; flex-direction: column; align-items: stretch; gap: 10px;
-    }
-    .arena-cleanup-list {
-      box-sizing: border-box;
-      max-height: 220px; overflow-y: auto;
-      border: 1px solid var(--rule-soft); border-radius: 8px;
-      padding: 6px 8px; background: rgba(255, 253, 248, .6);
-    }
-    .arena-cleanup-row {
-      display: flex; align-items: center; gap: 8px;
-      padding: 4px 2px; font-size: 12px; cursor: pointer;
-    }
-    .arena-cleanup-row + .arena-cleanup-row { border-top: 1px solid var(--rule-soft); }
-    .arena-cleanup-title { flex: 1 1 auto; color: var(--ink-body); }
-    .arena-cleanup-id {
-      flex: 0 0 auto; color: var(--ink-soft);
-      font-family: ui-monospace, Consolas, monospace; font-size: 11px;
-    }
-    .arena-cleanup-tag {
-      flex: 0 0 auto; font-size: 10.5px; color: var(--ink-soft);
-      background: rgba(150, 120, 70, .12); border-radius: 999px; padding: 1px 7px;
     }
     .arena-sound-controls {
       display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
@@ -4318,98 +4287,58 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Archive the seat conversations earlier matches left behind.
+     * What happens to a seat's conversation when its match ends.
      *
-     * Nothing is deleted: the Host has no delete, and an archived conversation keeps
-     * its transcript and comes back from the archive. The list is shown before
-     * anything happens, so the user decides item by item.
+     * Kept in the Host's settings document rather than the window, so the choice
+     * follows the profile rather than one browser. "Keep" is the default because a
+     * seat is the user's own conversation: nothing may leave their sidebar unasked.
      */
-    function ArenaCleanupSettings({ t }) {
-      const [state, setState] = useState({ phase: 'idle' })
-      const [picked, setPicked] = useState(() => new Set())
+    function ArenaRetirementSettings({ t }) {
+      const [selected, setSelected] = useState(null)
+      const [status, setStatus] = useState(null)
 
-      const scan = async () => {
-        setState({ phase: 'scanning' })
+      useEffect(() => {
+        let live = true
+        api(ROUTES.retirement, {}, t)
+          .then((payload) => {
+            if (live) setSelected(payload?.selected === 'archive' ? 'archive' : 'keep')
+          })
+          .catch(() => {
+            if (live) setSelected('keep')
+          })
+        return () => { live = false }
+      }, [t])
+
+      const choose = async (value) => {
+        setSelected(value)
         try {
-          const payload = await api(ROUTES.cleanup, { method: 'POST', body: {} }, t)
-          const candidates = Array.isArray(payload?.candidates) ? payload.candidates : []
-          const available = candidates.filter((entry) => entry?.inUse !== true)
-          setPicked(new Set(available.map((entry) => entry.sessionId)))
-          setState({ phase: 'ready', candidates, available })
+          await api(ROUTES.retirement, { method: 'POST', body: { retirement: value } }, t)
+          setStatus(t('retirementSaved'))
         } catch (error) {
-          setState({ phase: 'error', message: error instanceof Error ? error.message : String(error) })
+          setStatus(error instanceof Error ? error.message : String(error))
         }
       }
 
-      const apply = async () => {
-        setState((current) => ({ ...current, phase: 'applying' }))
-        try {
-          const payload = await api(ROUTES.cleanup, {
-            method: 'POST',
-            body: { apply: true, sessionIds: [...picked] },
-          }, t)
-          setState({ phase: 'done', archived: payload?.archived ?? 0 })
-        } catch (error) {
-          setState({ phase: 'error', message: error instanceof Error ? error.message : String(error) })
-        }
-      }
+      const choices = [
+        { value: 'keep', label: t('retirementKeep') },
+        { value: 'archive', label: t('retirementArchive') },
+      ]
 
-      const toggle = (sessionId) => {
-        setPicked((current) => {
-          const next = new Set(current)
-          if (next.has(sessionId)) next.delete(sessionId)
-          else next.add(sessionId)
-          return next
-        })
-      }
-
-      const body = (() => {
-        if (state.phase === 'error') return h('p', { className: 'arena-setting-warn' }, state.message)
-        if (state.phase === 'done') {
-          return h('p', { className: 'arena-setting-ok' },
-            t('cleanupDone').replace('{count}', String(state.archived)))
-        }
-        if (state.phase !== 'ready') return null
-        if (state.candidates.length === 0) {
-          return h('p', { className: 'arena-setting-ok' }, t('cleanupEmpty'))
-        }
-        return h('div', { className: 'arena-cleanup-list' },
-          h('p', { className: 'arena-setting-label' },
-            t('cleanupFound').replace('{count}', String(state.available.length))),
-          state.candidates.map((entry) => h('label', { key: entry.sessionId, className: 'arena-cleanup-row' },
-            h('input', {
-              type: 'checkbox',
-              checked: picked.has(entry.sessionId),
-              disabled: entry.inUse === true,
-              onChange: () => toggle(entry.sessionId),
-            }),
-            h('span', { className: 'arena-cleanup-title' }, entry.title),
-            h('span', { className: 'arena-cleanup-id' }, String(entry.sessionId).slice(-8)),
-            entry.inUse === true
-              ? h('span', { className: 'arena-cleanup-tag' }, t('cleanupInUse'))
-              : null)))
-      })()
-
-      return h('div', { className: 'arena-setting arena-cleanup-panel' },
+      return h('div', { className: 'arena-setting' },
         h('div', { className: 'arena-setting-copy' },
-          h('strong', null, t('cleanupTitle')),
-          h('p', null, t('cleanupHint'))),
-        h('div', { className: 'arena-sound-controls' },
-          h('button', {
+          h('strong', null, t('retirementTitle')),
+          h('p', null, t('retirementHint'))),
+        h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('retirementTitle') },
+          choices.map((choice) => h('button', {
+            key: choice.value,
             type: 'button',
-            className: 'arena-setting-choice',
-            disabled: state.phase === 'scanning',
-            onClick: () => { void scan() },
-          }, t('cleanupScan')),
-          state.phase === 'ready' && state.available.length > 0
-            ? h('button', {
-              type: 'button',
-              className: 'arena-setting-choice isSelected',
-              disabled: picked.size === 0,
-              onClick: () => { void apply() },
-            }, t('cleanupArchive'))
-            : null),
-        body)
+            role: 'radio',
+            'aria-checked': selected === choice.value,
+            disabled: selected === null,
+            className: selected === choice.value ? 'arena-setting-choice isSelected' : 'arena-setting-choice',
+            onClick: () => { void choose(choice.value) },
+          }, choice.label))),
+        status === null ? null : h('p', { className: 'arena-setting-ok' }, status))
     }
 
     function ArenaPluginOptions({ t }) {
@@ -4439,8 +4368,8 @@ window.__ModuleLoader__.load({
             className: current === choice.value ? 'arena-setting-choice isSelected' : 'arena-setting-choice',
             onClick: () => ARENA_STORE.setEntryStyle(choice.value),
           }, choice.label)))),
+        h(ArenaRetirementSettings, { t }),
         h(ArenaSoundSettings, { t }),
-        h(ArenaCleanupSettings, { t }),
         h(ArenaPresetPicker, { t }),
         h(ArenaPromptSettings, { t }))
     }
