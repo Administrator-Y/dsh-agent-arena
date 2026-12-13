@@ -4170,6 +4170,36 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Turn an id into something readable.
+     *
+     * A preset with no name still has to be shown, and its raw id ("my-preset") reads
+     * like a mistake. This only formats; it invents no meaning.
+     */
+    function readablePresetId(id) {
+      const words = String(id ?? '').split(/[-_.\s]+/).filter(Boolean)
+      if (words.length === 0) return String(id ?? '')
+      return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
+    }
+
+    /**
+     * The label for one preset, with no per-preset code required.
+     *
+     * Precedence: the roster's own name when it says more than the id; then this
+     * plugin's Chinese for a built-in it shipped against; then a readable form of the
+     * id. A preset added later -- by the deployment or by the user -- always gets a
+     * label here. It gets a Chinese one only if the roster supplies it: the plugin
+     * cannot translate an id it has never seen, and requiring a new entry every time a
+     * preset appears is exactly what this avoids.
+     */
+    function presetLabel(preset, t) {
+      const name = typeof preset?.name === 'string' ? preset.name.trim() : ''
+      if (name !== '' && name !== preset?.id) return name
+      const key = PRESET_LABELS[preset?.id]
+      if (key !== undefined) return t(key)
+      return readablePresetId(preset?.id)
+    }
+
+    /**
      * Arena-wide agent preset chooser.
      *
      * The roster comes from the deployment, so the list always reflects what is
@@ -4217,10 +4247,7 @@ window.__ModuleLoader__.load({
         { id: null, label: t('presetFollow'), hint: null, disabled: false },
         ...presets.map((preset) => ({
           id: preset.id,
-          // Prefer a translated name; unknown presets keep the host's own label.
-          label: PRESET_LABELS[preset.id] === undefined
-            ? preset.name
-            : t(PRESET_LABELS[preset.id]),
+          label: presetLabel(preset, t),
           hint: preset.description,
           disabled: preset.broken !== null,
         })),
