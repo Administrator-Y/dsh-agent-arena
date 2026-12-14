@@ -1909,6 +1909,29 @@ window.__ModuleLoader__.load({
       display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
       justify-content: flex-end; flex: 0 1 auto;
     }
+    /* A pill switch: track plus a knob that slides, green when on and neutral when off,
+       matching the switches the host uses on its own settings pages. */
+    .arena-switch {
+      position: relative; box-sizing: border-box;
+      width: 46px; height: 26px; padding: 0;
+      flex: 0 0 auto;
+      border: 0; border-radius: 999px; cursor: pointer;
+      background: var(--dsw-alias-fill-tertiary, rgba(120, 120, 128, .32));
+      transition: background-color .16s ease;
+    }
+    .arena-switch.isOn { background: var(--dsw-alias-state-success-primary, #34c759); }
+    .arena-switch:disabled { opacity: .5; cursor: default; }
+    .arena-switch:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
+    }
+    .arena-switch-knob {
+      position: absolute; top: 3px; left: 3px;
+      width: 20px; height: 20px; border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .22);
+      transition: transform .16s ease;
+    }
+    .arena-switch.isOn .arena-switch-knob { transform: translateX(20px); }
     .arena-sound-volume {
       display: inline-flex; align-items: center; gap: 8px;
       font-size: 12px; color: var(--dsw-alias-label-secondary, #6b7280);
@@ -4399,12 +4422,18 @@ window.__ModuleLoader__.load({
           h('strong', null, t('soundTitle')),
           h('p', null, t('soundHint'))),
         h('div', { className: 'arena-sound-controls' },
+          // On or off is a switch, the way the host draws every other boolean on its
+          // settings pages: the state is the position of the knob, not a word that has
+          // to be read against a border.
           h('button', {
             type: 'button',
-            'aria-pressed': prefs.enabled,
-            className: prefs.enabled ? 'arena-setting-choice isSelected' : 'arena-setting-choice',
+            role: 'switch',
+            'aria-checked': prefs.enabled,
+            'aria-label': t('soundToggle'),
+            title: t('soundToggle'),
+            className: prefs.enabled ? 'arena-switch isOn' : 'arena-switch',
             onClick: () => update({ ...prefs, enabled: !prefs.enabled }),
-          }, t('soundToggle')),
+          }, h('span', { className: 'arena-switch-knob' })),
           h('label', { className: 'arena-sound-volume' },
             h('span', null, t('soundVolume')),
             h('input', {
