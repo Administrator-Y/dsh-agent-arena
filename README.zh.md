@@ -1,4 +1,4 @@
-# dsh-arena（智能体竞技场）
+# dsh-agent-arena（智能体竞技场）
 
 DeepSeek Harness 的象棋竞技场。每个 AI 座位都是你工作区里一个**真实会话**，可以随时打开、
 读它的推理过程、继续追问。

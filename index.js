@@ -230,7 +230,7 @@ export function apply(ctx) {
             order: 5,
             text: persona,
           }),
-          `dsh-arena: player prompt ${sessionId}`,
+          `dsh-agent-arena: player prompt ${sessionId}`,
         )
       } catch (error) {
         warn('arena: could not add the player prompt section', error)
@@ -260,11 +260,11 @@ export function apply(ctx) {
       const disposers = []
       disposers.push(ctx.effect(
         () => agent.ctx.tools.register(moveTool),
-        `dsh-arena: ${MOVE_TOOL} for ${side} of ${matchId}`,
+        `dsh-agent-arena: ${MOVE_TOOL} for ${side} of ${matchId}`,
       ))
       disposers.push(ctx.effect(
         () => agent.ctx.tools.register(resignTool),
-        `dsh-arena: ${RESIGN_TOOL} for ${side} of ${matchId}`,
+        `dsh-agent-arena: ${RESIGN_TOOL} for ${side} of ${matchId}`,
       ))
       armed.set(`${matchId}:${side}`, sessionId)
       return () => {
@@ -405,7 +405,7 @@ export function apply(ctx) {
     }
     abortControllers.clear()
     await engine.close().catch((error) => warn('arena: closing the engine failed', error))
-  }, 'dsh-arena: shutdown')
+  }, 'dsh-agent-arena: shutdown')
 }
 
 /**

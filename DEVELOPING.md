@@ -1,6 +1,6 @@
 # Agent Arena — development notes
 
-Working notes for maintaining `dsh-arena`. Not shipped to users; the user-facing
+Working notes for maintaining `dsh-agent-arena`. Not shipped to users; the user-facing
 document is `docs/DETAIL.md`.
 
 ## Layering

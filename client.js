@@ -4658,7 +4658,7 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(
           () => ctx.locale.register(NS, { en: DICT.en, zh: DICT.zh }),
-          'dsh-arena: dictionaries',
+          'dsh-agent-arena: dictionaries',
         )
 
         /** Open a player's own session as a normal conversation. */
@@ -4678,7 +4678,7 @@ window.__ModuleLoader__.load({
             try {
               ctx.uiWorkspace.openSession(sessionId)
             } catch (failure) {
-              console.warn('[dsh-arena] could not open the player session', failure)
+              console.warn('[dsh-agent-arena] could not open the player session', failure)
             }
           }
           // A slow Host must not make the click feel dead; the conversation is

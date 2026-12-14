@@ -1,4 +1,4 @@
-# dsh-arena
+# dsh-agent-arena
 
 A Chinese chess arena for DeepSeek Harness. Every AI seat is a **real conversation** in
 your own workspace, so you can open it, read its reasoning and keep playing.
