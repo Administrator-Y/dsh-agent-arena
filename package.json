@@ -1,7 +1,7 @@
 {
   "name": "dsh-arena",
   "version": "1.17.4",
-  "private": true,
+  "private": false,
   "description": "Agent Arena — an extensible board-game arena where every AI player is a persistent DeepSeek Harness session. Rice-paper visual design, selectable agent preset, configurable bilingual prompts and per-seat reasoning levels.",
   "type": "module",
   "main": "index.js",
@@ -12,16 +12,21 @@
     "./icon": "./icon.svg"
   },
   "files": [
-    "index.js",
+    "DEVELOPING.md",
+    "README.md",
+    "README.zh.md",
+    "assets/screenshots/*.png",
+    "assets/sfx/*.mp3",
     "client.js",
-    "lib/*.js",
-    "lib/rules/*.js",
     "cordis.patch.yml",
-    "locale/*.json",
     "docs",
     "icon.svg",
-    "DEVELOPING.md",
-    "assets/sfx/*.mp3"
+    "index.js",
+    "lib/*.js",
+    "lib/rules/*.js",
+    "locale/*.json",
+    "marketplace-entry.yml",
+    "screenshots.json"
   ],
   "dsh": {
     "bundle": {
@@ -40,5 +45,24 @@
   },
   "engines": {
     "dsh": "^0.3.0-rc.1"
-  }
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Administrator-Y/dsh-arena.git"
+  },
+  "homepage": "https://github.com/Administrator-Y/dsh-arena",
+  "bugs": {
+    "url": "https://github.com/Administrator-Y/dsh-arena/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "xiangqi",
+    "chinese-chess",
+    "ai-agent"
+  ]
 }

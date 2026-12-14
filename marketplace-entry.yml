@@ -1,0 +1,7 @@
+url: https://github.com/Administrator-Y/dsh-arena
+name: Administrator-Y/dsh-arena
+category: ui
+description:
+  en: 'A Chinese chess arena where each AI seat is a real conversation, playing in your own workspace.'
+  zh: '象棋竞技场：每个 AI 座位都是一个真实会话，在你自己的工作区里对弈。'
+icon: https://raw.githubusercontent.com/Administrator-Y/dsh-arena/main/assets/icon-180.png
