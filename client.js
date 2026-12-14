@@ -287,7 +287,7 @@ window.__ModuleLoader__.load({
         inCheckHint: 'Your king is in check',
         timeoutTitle: 'Turn timeout',
         timeoutHint: 'How long one side may think before the arena acts. 0 means no limit: the match waits for as long as it takes.',
-        timeoutMinutes: 'Minutes (0 = no limit)',
+        timeoutMinutes: 'Minutes',
         timeoutAction: 'When time runs out',
         timeoutWait: 'Wait',
         timeoutWaitHint: 'Mark the seat as timed out and leave the match here. Open that session to ask it to move again, or abort the match.',
@@ -453,7 +453,7 @@ window.__ModuleLoader__.load({
         inCheckHint: '你正被将军',
         timeoutTitle: '落子超时',
         timeoutHint: '一方思考多久之后由竞技场处理。填 0 表示不限制：对局会一直等下去。',
-        timeoutMinutes: '分钟数（0 = 不限制）',
+        timeoutMinutes: '分钟',
         timeoutAction: '超时后',
         timeoutWait: '等待',
         timeoutWaitHint: '把该席位标为超时，对局停在原地。可打开该会话让它重新落子，或中止对局。',
@@ -1866,13 +1866,34 @@ window.__ModuleLoader__.load({
       background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
       font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
     }
-    .arena-timeout-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    /* A settings panel with more than one control: copy above, controls below. */
+    .arena-setting-panel {
+      display: flex; flex-direction: column; align-items: stretch;
+      gap: 10px; padding: 14px 0;
+      border-top: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.08));
+    }
+    /* The control row wraps as a unit, so a label is never squeezed into a column
+       two characters wide -- it moves to the next line instead. */
+    .arena-setting-controls {
+      display: flex; flex-wrap: wrap; align-items: center;
+      gap: 10px 14px;
+    }
     .arena-timeout-field {
       display: inline-flex; align-items: center; gap: 8px;
+      white-space: nowrap;
       font-size: 12px; color: var(--dsw-alias-label-secondary, #6b7280);
     }
-    .arena-timeout-number { width: 92px; }
-    .arena-setting-hint { margin: 6px 0 0; font-size: 11.5px; color: var(--ink-soft); }
+    .arena-timeout-number { width: 88px; }
+    .arena-setting-hint { margin: 0; font-size: 11.5px; color: var(--ink-soft); }
+    /* A save confirmation must not move anything. The slot is always present and only
+       its visibility changes, so nothing below it shifts when a message appears. */
+    .arena-setting-status {
+      margin: 0; min-height: 18px; line-height: 18px;
+      white-space: nowrap; font-size: 11.5px;
+    }
+    .arena-setting-status.is-empty { visibility: hidden; }
+    .arena-setting-status.is-ok { color: var(--dsw-alias-state-success-primary, #15803d); }
+    .arena-setting-status.is-bad { color: var(--dsw-alias-state-error-primary, #b91c1c); }
     .arena-sound-controls {
       display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
       justify-content: flex-end;
@@ -4445,11 +4466,16 @@ window.__ModuleLoader__.load({
       const active = actions.find((entry) => entry.value === draft.action) ?? actions[0]
       const maxMinutes = Math.round((state.limits?.maxTimeoutMs ?? 14400000) / 60000)
 
-      return h('div', { className: 'arena-setting arena-cleanup-panel' },
+      const statusText = state.phase === 'error'
+        ? state.message
+        : saved === null ? '' : t('timeoutSaved')
+      const statusKind = state.phase === 'error' ? ' is-bad' : ' is-ok'
+
+      return h('div', { className: 'arena-setting-panel' },
         h('div', { className: 'arena-setting-copy' },
           h('strong', null, t('timeoutTitle')),
           h('p', null, t('timeoutHint'))),
-        h('div', { className: 'arena-timeout-row' },
+        h('div', { className: 'arena-setting-controls' },
           h('label', { className: 'arena-timeout-field' },
             h('span', null, t('timeoutMinutes')),
             h('input', {
@@ -4461,41 +4487,43 @@ window.__ModuleLoader__.load({
               value: draft.minutes,
               disabled: state.phase === 'loading',
               onChange: (event) => {
-                const value = event.target.value
                 // Save on blur rather than on each keystroke: typing "10" would
                 // otherwise store "1" first and restart the clock under a live turn.
-                setDraft((current) => ({ ...current, minutes: value }))
+                setDraft((current) => ({ ...current, minutes: event.target.value }))
               },
               onBlur: () => { void save(draft) },
-            }))),
-        h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('timeoutAction') },
-          actions.map((entry) => h('button', {
-            key: entry.value,
-            type: 'button',
-            role: 'radio',
-            'aria-checked': draft.action === entry.value,
-            className: draft.action === entry.value
-              ? 'arena-setting-choice isSelected'
-              : 'arena-setting-choice',
-            onClick: () => { void save({ ...draft, action: entry.value }) },
-          }, entry.label))),
+            })),
+          draft.action === 'retry'
+            ? h('label', { className: 'arena-timeout-field' },
+              h('span', null, t('timeoutRetries')),
+              h('input', {
+                type: 'number',
+                min: 0,
+                max: state.limits?.maxRetryCount ?? 10,
+                step: 1,
+                className: 'arena-input arena-timeout-number',
+                value: draft.retries,
+                onChange: (event) => setDraft((current) => ({ ...current, retries: event.target.value })),
+                onBlur: () => { void save(draft) },
+              }))
+            : null),
+        h('div', { className: 'arena-setting-controls' },
+          h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('timeoutAction') },
+            actions.map((entry) => h('button', {
+              key: entry.value,
+              type: 'button',
+              role: 'radio',
+              'aria-checked': draft.action === entry.value,
+              className: draft.action === entry.value
+                ? 'arena-setting-choice isSelected'
+                : 'arena-setting-choice',
+              onClick: () => { void save({ ...draft, action: entry.value }) },
+            }, entry.label)))),
         h('p', { className: 'arena-setting-hint' }, active.hint),
-        draft.action === 'retry'
-          ? h('label', { className: 'arena-timeout-field' },
-            h('span', null, t('timeoutRetries')),
-            h('input', {
-              type: 'number',
-              min: 0,
-              max: state.limits?.maxRetryCount ?? 10,
-              step: 1,
-              className: 'arena-input arena-timeout-number',
-              value: draft.retries,
-              onChange: (event) => setDraft((current) => ({ ...current, retries: event.target.value })),
-              onBlur: () => { void save(draft) },
-            }))
-          : null,
-        saved === null ? null : h('p', { className: 'arena-setting-ok' }, t('timeoutSaved')),
-        state.phase === 'error' ? h('p', { className: 'arena-setting-warn' }, state.message) : null)
+        h('p', {
+          className: `arena-setting-status${statusText === '' ? ' is-empty' : statusKind}`,
+          role: 'status',
+        }, statusText === '' ? '\u00a0' : statusText))
     }
 
     /**
@@ -4536,11 +4564,14 @@ window.__ModuleLoader__.load({
         { value: 'archive', label: t('retirementArchive') },
       ]
 
-      return h('div', { className: 'arena-setting' },
+      const statusText = status === null ? '' : status
+
+      return h('div', { className: 'arena-setting-panel' },
         h('div', { className: 'arena-setting-copy' },
           h('strong', null, t('retirementTitle')),
           h('p', null, t('retirementHint'))),
-        h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('retirementTitle') },
+        h('div', { className: 'arena-setting-controls' },
+          h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('retirementTitle') },
           choices.map((choice) => h('button', {
             key: choice.value,
             type: 'button',
@@ -4549,8 +4580,11 @@ window.__ModuleLoader__.load({
             disabled: selected === null,
             className: selected === choice.value ? 'arena-setting-choice isSelected' : 'arena-setting-choice',
             onClick: () => { void choose(choice.value) },
-          }, choice.label))),
-        status === null ? null : h('p', { className: 'arena-setting-ok' }, status))
+          }, choice.label)))),
+        h('p', {
+          className: `arena-setting-status${statusText === '' ? ' is-empty' : ' is-ok'}`,
+          role: 'status',
+        }, statusText === '' ? '\u00a0' : statusText))
     }
 
     function ArenaPluginOptions({ t }) {
