@@ -1,6 +1,6 @@
 {
-  "name": "dsh-arena",
-  "version": "1.17.4",
+  "name": "dsh-agent-arena",
+  "version": "1.19.0",
   "private": false,
   "description": "Agent Arena — an extensible board-game arena where every AI player is a persistent DeepSeek Harness session. Rice-paper visual design, selectable agent preset, configurable bilingual prompts and per-seat reasoning levels.",
   "type": "module",
@@ -53,11 +53,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Administrator-Y/dsh-arena.git"
+    "url": "git+https://github.com/Administrator-Y/dsh-agent-arena.git"
   },
-  "homepage": "https://github.com/Administrator-Y/dsh-arena",
+  "homepage": "https://github.com/Administrator-Y/dsh-agent-arena",
   "bugs": {
-    "url": "https://github.com/Administrator-Y/dsh-arena/issues"
+    "url": "https://github.com/Administrator-Y/dsh-agent-arena/issues"
   },
   "keywords": [
     "dsh",

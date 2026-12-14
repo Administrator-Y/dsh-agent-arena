@@ -15,7 +15,7 @@ DeepSeek Harness 的象棋竞技场。每个 AI 座位都是你工作区里一�
 ## 安装
 
 ````sh
-dsh plugin add dsh-arena
+dsh plugin add dsh-agent-arena
 ````
 
 ## 设置

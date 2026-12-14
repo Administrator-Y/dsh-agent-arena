@@ -80,7 +80,7 @@ const ROUTES = {
 const MAX_BODY_BYTES = 32 * 1024
 
 /** Host plugin export. */
-export const name = 'dsh-arena'
+export const name = 'dsh-agent-arena'
 
 /** Services this plugin needs before it can start. */
 export const inject = [

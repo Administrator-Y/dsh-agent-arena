@@ -15,7 +15,7 @@ your own workspace, so you can open it, read its reasoning and keep playing.
 ## Install
 
 ````sh
-dsh plugin add dsh-arena
+dsh plugin add dsh-agent-arena
 ````
 
 Or install from the marketplace entry.

@@ -1,5 +1,5 @@
 # dsh-arena bundle patch: one Host row. The row name resolves from the profile's
 # own node_modules where the bundle was installed.
 - insert:
-    - id: dsh-arena
-      name: dsh-arena
+    - id: dsh-agent-arena
+      name: dsh-agent-arena

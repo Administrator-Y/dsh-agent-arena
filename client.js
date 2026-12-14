@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-arena',
+  id: 'dsh-agent-arena',
   factory(require) {
     // React comes from the shell's seed module table; nothing else is required,
     // so this bundle needs no build step and cannot drift from client internals.
@@ -4697,7 +4697,7 @@ window.__ModuleLoader__.load({
         // reach, and replaces the floating launcher that was easy to lose.
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action',
-          id: 'dsh-arena',
+          id: 'dsh-agent-arena',
           order: 20,
           locale: NS,
         }, ArenaDockButton))
@@ -4706,13 +4706,13 @@ window.__ModuleLoader__.load({
         // manager. The key is the package name.
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
-          key: 'dsh-arena',
+          key: 'dsh-agent-arena',
           locale: NS,
         }, ArenaPluginOptions))
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
-          id: 'dsh-arena',
+          id: 'dsh-agent-arena',
           order: 40,
           locale: NS,
         }, ({ t }) => h(ArenaWindow, { onOpenSession, t })))
