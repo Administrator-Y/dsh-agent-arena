@@ -1748,19 +1748,28 @@ window.__ModuleLoader__.load({
     /* ---- plugin page: sidebar entry style -------------------------------------
        The plugin page provides its own section geometry, so this block only
        styles what it contains. Mirrors the reference plugin's radiogroup. */
-    .arena-setting {
-      display: flex; align-items: flex-start; justify-content: space-between;
-      gap: 16px; padding: 14px 0;
-      border-top: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.08));
+    /* Rows follow the shape the host's own settings pages use: title and description
+       on the left, controls right-aligned on the same line, one hairline between rows.
+       A row that stacks instead would read as a different page than the one above it. */
+    .arena-setting, .arena-setting-panel {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 28px; padding: 20px 0;
+      border-top: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.07));
     }
     .arena-setting-copy { min-width: 0; flex: 1 1 auto; }
     .arena-setting-copy strong {
-      display: block; margin-bottom: 4px;
-      font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary, #1a1a1a);
+      display: block;
+      font-size: 14.5px; font-weight: 600; line-height: 1.4;
+      color: var(--dsw-alias-label-primary, #1a1a1a);
     }
     .arena-setting-copy p {
-      margin: 0; font-size: 12px; line-height: 1.5;
+      margin: 4px 0 0; font-size: 12.5px; line-height: 1.55;
       color: var(--dsw-alias-label-secondary, #6b7280);
+    }
+    /* A narrow page puts the controls under the copy instead of crushing them. */
+    @media (max-width: 760px) {
+      .arena-setting, .arena-setting-panel { flex-direction: column; align-items: stretch; gap: 12px; }
+      .arena-setting-controls, .arena-sound-controls { justify-content: flex-start; }
     }
     /* ---- plugin page: prompt editor ------------------------------------------ */
     .arena-setting-stack {
@@ -1857,46 +1866,60 @@ window.__ModuleLoader__.load({
     .arena-setting-choices {
       box-sizing: border-box; display: inline-flex; align-items: center;
       flex: 0 0 auto; padding: 2px; gap: 2px;
+      border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.07));
       border-radius: var(--dsw-radius-sm, 8px);
-      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.05));
+      background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04));
     }
     .arena-setting-choice {
       box-sizing: border-box; height: 26px; padding: 0 12px;
       border: 0; border-radius: var(--dsw-radius-xs, 6px);
       background: transparent; color: var(--dsw-alias-label-secondary, #6b7280);
-      font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+      font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+      transition: background-color .12s ease, color .12s ease;
     }
-    /* A settings panel with more than one control: copy above, controls below. */
-    .arena-setting-panel {
-      display: flex; flex-direction: column; align-items: stretch;
-      gap: 10px; padding: 14px 0;
-      border-top: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.08));
+    .arena-setting-choice:hover:not(:disabled):not(.isSelected) {
+      background: var(--dsw-alias-card-fill-hover, rgba(0,0,0,.05));
+      color: var(--dsw-alias-label-primary, #1a1a1a);
     }
-    /* The control row wraps as a unit, so a label is never squeezed into a column
-       two characters wide -- it moves to the next line instead. */
+    /* The selected segment reads as the raised one, not as a filled accent: the page
+       already has an accent colour and a block of it competes with the controls. */
+    .arena-setting-choice:disabled { opacity: .5; cursor: default; }
+    /* Controls wrap as a unit, so a label moves to the next line instead of being
+       squeezed into a column two characters wide. */
     .arena-setting-controls {
-      display: flex; flex-wrap: wrap; align-items: center;
-      gap: 10px 14px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+      flex: 0 1 auto; gap: 10px 14px;
     }
     .arena-timeout-field {
       display: inline-flex; align-items: center; gap: 8px;
       white-space: nowrap;
-      font-size: 12px; color: var(--dsw-alias-label-secondary, #6b7280);
+      font-size: 12.5px; color: var(--dsw-alias-label-secondary, #6b7280);
     }
-    .arena-timeout-number { width: 88px; }
-    .arena-setting-hint { margin: 0; font-size: 11.5px; color: var(--ink-soft); }
+    .arena-setting-input {
+      box-sizing: border-box; width: auto; height: 30px; padding: 0 10px;
+      border: 1px solid var(--dsw-alias-border-l3, rgba(0,0,0,.14));
+      border-radius: var(--dsw-radius-xs, 6px);
+      background: var(--dsw-alias-bg-layer-1, #fff);
+      color: var(--dsw-alias-label-primary, #1a1a1a);
+      font: inherit; font-size: 12.5px;
+    }
+    .arena-setting-input:focus-visible {
+      outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -1px;
+    }
+    .arena-setting-input:disabled { opacity: .55; }
+    .arena-timeout-number { width: 84px; text-align: right; }
     /* A save confirmation must not move anything. The slot is always present and only
-       its visibility changes, so nothing below it shifts when a message appears. */
+       its visibility changes, so nothing around it shifts when a message appears. */
     .arena-setting-status {
-      margin: 0; min-height: 18px; line-height: 18px;
-      white-space: nowrap; font-size: 11.5px;
+      margin: 0; min-width: 84px; line-height: 18px;
+      text-align: right; white-space: nowrap; font-size: 11.5px;
     }
     .arena-setting-status.is-empty { visibility: hidden; }
     .arena-setting-status.is-ok { color: var(--dsw-alias-state-success-primary, #15803d); }
     .arena-setting-status.is-bad { color: var(--dsw-alias-state-error-primary, #b91c1c); }
     .arena-sound-controls {
-      display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
-      justify-content: flex-end;
+      display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
+      justify-content: flex-end; flex: 0 1 auto;
     }
     .arena-sound-volume {
       display: inline-flex; align-items: center; gap: 8px;
@@ -1911,10 +1934,13 @@ window.__ModuleLoader__.load({
       background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06));
       color: var(--dsw-alias-label-primary, #1a1a1a);
     }
+    /* The selected segment reads as the raised one rather than as a filled accent:
+       a block of the accent colour competes with the controls around it. */
     .arena-setting-choice.isSelected {
-      background: var(--dsw-alias-bg-overlay, #fff);
+      background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-overlay, #fff));
       color: var(--dsw-alias-label-primary, #1a1a1a);
-      box-shadow: var(--dsw-shadow-lv1, 0 1px 2px rgba(0,0,0,.1));
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, .10), 0 0 0 1px rgba(16, 24, 40, .06);
     }
     .arena-setting-choice:focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 0;
@@ -4463,7 +4489,6 @@ window.__ModuleLoader__.load({
         { value: 'forfeit', label: t('timeoutForfeit'), hint: t('timeoutForfeitHint') },
         { value: 'retry', label: t('timeoutRetry'), hint: t('timeoutRetryHint') },
       ]
-      const active = actions.find((entry) => entry.value === draft.action) ?? actions[0]
       const maxMinutes = Math.round((state.limits?.maxTimeoutMs ?? 14400000) / 60000)
 
       const statusText = state.phase === 'error'
@@ -4483,7 +4508,7 @@ window.__ModuleLoader__.load({
               min: 0,
               max: maxMinutes,
               step: 1,
-              className: 'arena-input arena-timeout-number',
+              className: 'arena-setting-input arena-timeout-number',
               value: draft.minutes,
               disabled: state.phase === 'loading',
               onChange: (event) => {
@@ -4493,33 +4518,37 @@ window.__ModuleLoader__.load({
               },
               onBlur: () => { void save(draft) },
             })),
-          draft.action === 'retry'
-            ? h('label', { className: 'arena-timeout-field' },
-              h('span', null, t('timeoutRetries')),
-              h('input', {
-                type: 'number',
-                min: 0,
-                max: state.limits?.maxRetryCount ?? 10,
-                step: 1,
-                className: 'arena-input arena-timeout-number',
-                value: draft.retries,
-                onChange: (event) => setDraft((current) => ({ ...current, retries: event.target.value })),
-                onBlur: () => { void save(draft) },
-              }))
-            : null),
+          h('label', { className: 'arena-timeout-field' },
+            h('span', null, t('timeoutRetries')),
+            h('input', {
+              type: 'number',
+              min: 0,
+              max: state.limits?.maxRetryCount ?? 10,
+              step: 1,
+              className: 'arena-setting-input arena-timeout-number',
+              value: draft.retries,
+              // Present but inert unless retrying: hiding it would resize the row every
+              // time the action changed.
+              disabled: draft.action !== 'retry',
+              onChange: (event) => setDraft((current) => ({ ...current, retries: event.target.value })),
+              onBlur: () => { void save(draft) },
+            }))),
         h('div', { className: 'arena-setting-controls' },
           h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('timeoutAction') },
             actions.map((entry) => h('button', {
               key: entry.value,
               type: 'button',
               role: 'radio',
+              // The explanation travels with the button. A line of copy under the
+              // control changed the row's height whenever the choice changed, which is
+              // the same reflow this page was just fixed for.
+              title: entry.hint,
               'aria-checked': draft.action === entry.value,
               className: draft.action === entry.value
                 ? 'arena-setting-choice isSelected'
                 : 'arena-setting-choice',
               onClick: () => { void save({ ...draft, action: entry.value }) },
             }, entry.label)))),
-        h('p', { className: 'arena-setting-hint' }, active.hint),
         h('p', {
           className: `arena-setting-status${statusText === '' ? ' is-empty' : statusKind}`,
           role: 'status',
