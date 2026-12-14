@@ -286,7 +286,7 @@ window.__ModuleLoader__.load({
         forbidHint: 'That move would leave your king in check',
         inCheckHint: 'Your king is in check',
         timeoutTitle: 'Turn timeout',
-        timeoutHint: 'How long one side may think before the arena acts. 0 means no limit: the match waits for as long as it takes.',
+        timeoutHint: 'How long one side may think before the arena acts. 0 means no limit, and the match waits for as long as it takes. Changes are saved at once and apply from the next turn.',
         timeoutMinutes: 'Minutes',
         timeoutAction: 'When time runs out',
         timeoutWait: 'Wait',
@@ -296,12 +296,10 @@ window.__ModuleLoader__.load({
         timeoutRetry: 'Retry',
         timeoutRetryHint: 'Wake the seat again; after the last attempt the match is awarded to the other side.',
         timeoutRetries: 'Retries',
-        timeoutSaved: 'Saved. Applies from the next turn.',
         retirementTitle: 'Seat conversations after a match',
-        retirementHint: 'Each AI seat is an ordinary conversation in your workspace. Keeping them is the default; archiving hides the finished match\'s seats and the match card brings them back. Nothing is ever deleted.',
+        retirementHint: 'Each AI seat is an ordinary conversation in your workspace. Keeping them is the default; archiving hides the finished match\'s seats and the match card brings them back. Nothing is ever deleted, and changes are saved at once.',
         retirementKeep: 'Keep',
         retirementArchive: 'Archive',
-        retirementSaved: 'Saved.',
         soundTitle: 'Move sounds',
         soundHint: 'A knock on every move; a capture and a check add their own voice. '
           + 'A check takes precedence over a capture.',
@@ -381,7 +379,6 @@ window.__ModuleLoader__.load({
         presetHint: 'Which tools and prompt sections an AI session composes. Minimal carries no skill catalog and costs the least; Standard is complete but heavier. Applies to newly created matches.',
         presetFollow: 'Follow default',
         presetBroken: 'unavailable',
-        presetSaved: 'Saved. Applies to new matches.',
         presetEmpty: 'This deployment offers no presets.',
         presetReadFailed: 'Could not read the preset roster:',
         matchListTitle: 'Matches',
@@ -452,7 +449,7 @@ window.__ModuleLoader__.load({
         forbidHint: '这一步会被将军',
         inCheckHint: '你正被将军',
         timeoutTitle: '落子超时',
-        timeoutHint: '一方思考多久之后由竞技场处理。填 0 表示不限制：对局会一直等下去。',
+        timeoutHint: '一方思考多久之后由竞技场处理。填 0 表示不限制：对局会一直等下去。改动立即保存，从下一回合生效。',
         timeoutMinutes: '分钟',
         timeoutAction: '超时后',
         timeoutWait: '等待',
@@ -462,12 +459,10 @@ window.__ModuleLoader__.load({
         timeoutRetry: '自动重试',
         timeoutRetryHint: '重新唤醒该席位；用完次数后判另一方获胜。',
         timeoutRetries: '重试次数',
-        timeoutSaved: '已保存。下一回合生效。',
         retirementTitle: '对局结束后的 AI 会话',
-        retirementHint: '每个 AI 座位都是工作区里一个普通会话。默认保留；选归档会把已结束对局的座位从侧边栏隐藏，点对局卡片可以再打开。任何情况下都不会删除。',
+        retirementHint: '每个 AI 座位都是工作区里一个普通会话。默认保留；选归档会把已结束对局的座位从侧边栏隐藏，点对局卡片可以再打开。任何情况下都不会删除。改动立即保存。',
         retirementKeep: '保留',
         retirementArchive: '归档',
-        retirementSaved: '已保存。',
         soundTitle: '对局音效',
         soundHint: '每走一步都有落子声；吃子与将军会再叠一层语音。'
           + '同一手既吃子又将军时，只播将军。',
@@ -547,7 +542,6 @@ window.__ModuleLoader__.load({
         presetHint: '决定 AI 会话加载哪些工具与提示。极简不含技能库，最省 token；标准功能完整但开销更大。仅影响新建立的对局。',
         presetFollow: '跟随默认',
         presetBroken: '不可用',
-        presetSaved: '已保存，新对局生效。',
         presetEmpty: '此部署没有提供可选预设。',
         presetReadFailed: '无法读取预设列表：',
         matchListTitle: '对局记录',
@@ -1756,7 +1750,10 @@ window.__ModuleLoader__.load({
       gap: 28px; padding: 20px 0;
       border-top: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.07));
     }
-    .arena-setting-copy { min-width: 0; flex: 1 1 auto; }
+    /* The description takes what is left, but stops at half the row: without a limit it
+       grows until the controls wrap onto a second line, which is what made the timeout
+       row look like two stacked rows. */
+    .arena-setting-copy { min-width: 0; flex: 1 1 auto; max-width: 54%; }
     .arena-setting-copy strong {
       display: block;
       font-size: 14.5px; font-weight: 600; line-height: 1.4;
@@ -1908,15 +1905,6 @@ window.__ModuleLoader__.load({
     }
     .arena-setting-input:disabled { opacity: .55; }
     .arena-timeout-number { width: 84px; text-align: right; }
-    /* A save confirmation must not move anything. The slot is always present and only
-       its visibility changes, so nothing around it shifts when a message appears. */
-    .arena-setting-status {
-      margin: 0; min-width: 84px; line-height: 18px;
-      text-align: right; white-space: nowrap; font-size: 11.5px;
-    }
-    .arena-setting-status.is-empty { visibility: hidden; }
-    .arena-setting-status.is-ok { color: var(--dsw-alias-state-success-primary, #15803d); }
-    .arena-setting-status.is-bad { color: var(--dsw-alias-state-error-primary, #b91c1c); }
     .arena-sound-controls {
       display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
       justify-content: flex-end; flex: 0 1 auto;
@@ -4334,7 +4322,7 @@ window.__ModuleLoader__.load({
         setStatus(null)
         try {
           setState(await api(ROUTES.agentPreset, { method: 'POST', body: { agentPreset } }, t))
-          setStatus({ kind: 'ok', text: t('presetSaved') })
+          setStatus(null)
         } catch (error) {
           setStatus({ kind: 'error', text: errorTextOf(error, t) })
         } finally {
@@ -4344,7 +4332,7 @@ window.__ModuleLoader__.load({
 
       if (state === null) {
         return h(React.Fragment, null, h(Styles),
-          h('div', { className: 'arena-setting arena-setting-stack' },
+          h('div', { className: 'arena-setting-panel' },
             h('div', { className: 'arena-setting-copy' },
               h('strong', null, t('presetTitle')),
               h('p', null, status?.kind === 'error' ? status.text : t('loading')))))
@@ -4363,7 +4351,7 @@ window.__ModuleLoader__.load({
 
       return h(React.Fragment, null,
         h(Styles),
-        h('div', { className: 'arena-setting arena-setting-stack' },
+        h('div', { className: 'arena-setting-panel' },
           h('div', { className: 'arena-setting-copy' },
             h('strong', null, t('presetTitle')),
             h('p', null, t('presetHint'))),
@@ -4373,22 +4361,23 @@ window.__ModuleLoader__.load({
                 // A failed roster read is not "no presets": say which so it can be fixed.
                 ? `${t('presetReadFailed')} ${state.failures.map((failure) => failure.message).join('; ')}`
                 : t('presetEmpty'))
-            : h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('presetTitle') },
-              choices.map((choice) => h('button', {
-                key: choice.id ?? 'follow',
-                type: 'button',
-                role: 'radio',
-                'aria-checked': (state.selected ?? null) === choice.id,
-                disabled: busy || choice.disabled,
-                title: choice.hint === null ? undefined : choice.hint,
-                className: (state.selected ?? null) === choice.id
-                  ? 'arena-setting-choice isSelected'
-                  : 'arena-setting-choice',
-                onClick: () => { void choose(choice.id) },
-              }, choice.disabled ? `${choice.label} · ${t('presetBroken')}` : choice.label))),
-          status === null ? null : h('p', {
-            className: status.kind === 'error' ? 'arena-setting-warn' : 'arena-setting-ok',
-          }, status.text)))
+            : h('div', { className: 'arena-setting-controls' },
+              h('div', { className: 'arena-setting-choices', role: 'radiogroup', 'aria-label': t('presetTitle') },
+                choices.map((choice) => h('button', {
+                  key: choice.id ?? 'follow',
+                  type: 'button',
+                  role: 'radio',
+                  'aria-checked': (state.selected ?? null) === choice.id,
+                  disabled: busy || choice.disabled,
+                  title: choice.hint === null ? undefined : choice.hint,
+                  className: (state.selected ?? null) === choice.id
+                    ? 'arena-setting-choice isSelected'
+                    : 'arena-setting-choice',
+                  onClick: () => { void choose(choice.id) },
+                }, choice.disabled ? `${choice.label} · ${t('presetBroken')}` : choice.label)))),
+          // Only a failure is shown: the description already says the choice applies to
+          // new matches, so a confirmation would add nothing.
+          status?.kind === 'error' ? h('p', { className: 'arena-setting-warn' }, status.text) : null))
     }
 
     /**
@@ -4445,7 +4434,6 @@ window.__ModuleLoader__.load({
     function ArenaTimeoutSettings({ t }) {
       const [state, setState] = useState({ phase: 'loading' })
       const [draft, setDraft] = useState({ minutes: '10', action: 'wait', retries: '2' })
-      const [saved, setSaved] = useState(null)
 
       useEffect(() => {
         let live = true
@@ -4477,7 +4465,6 @@ window.__ModuleLoader__.load({
               retryCount: Number(next.retries),
             },
           }, t)
-          setSaved(payload)
           setState((current) => ({ ...current, limits: { ...current.limits, ...payload } }))
         } catch (error) {
           setState({ phase: 'error', message: error instanceof Error ? error.message : String(error) })
@@ -4490,11 +4477,6 @@ window.__ModuleLoader__.load({
         { value: 'retry', label: t('timeoutRetry'), hint: t('timeoutRetryHint') },
       ]
       const maxMinutes = Math.round((state.limits?.maxTimeoutMs ?? 14400000) / 60000)
-
-      const statusText = state.phase === 'error'
-        ? state.message
-        : saved === null ? '' : t('timeoutSaved')
-      const statusKind = state.phase === 'error' ? ' is-bad' : ' is-ok'
 
       return h('div', { className: 'arena-setting-panel' },
         h('div', { className: 'arena-setting-copy' },
@@ -4548,11 +4530,7 @@ window.__ModuleLoader__.load({
                 ? 'arena-setting-choice isSelected'
                 : 'arena-setting-choice',
               onClick: () => { void save({ ...draft, action: entry.value }) },
-            }, entry.label)))),
-        h('p', {
-          className: `arena-setting-status${statusText === '' ? ' is-empty' : statusKind}`,
-          role: 'status',
-        }, statusText === '' ? '\u00a0' : statusText))
+            }, entry.label)))))
     }
 
     /**
@@ -4582,7 +4560,9 @@ window.__ModuleLoader__.load({
         setSelected(value)
         try {
           await api(ROUTES.retirement, { method: 'POST', body: { retirement: value } }, t)
-          setStatus(t('retirementSaved'))
+          // No confirmation on success: the description already says the change is
+          // saved at once. A failed write still has to be visible.
+          setStatus(null)
         } catch (error) {
           setStatus(error instanceof Error ? error.message : String(error))
         }
@@ -4592,8 +4572,6 @@ window.__ModuleLoader__.load({
         { value: 'keep', label: t('retirementKeep') },
         { value: 'archive', label: t('retirementArchive') },
       ]
-
-      const statusText = status === null ? '' : status
 
       return h('div', { className: 'arena-setting-panel' },
         h('div', { className: 'arena-setting-copy' },
@@ -4609,11 +4587,7 @@ window.__ModuleLoader__.load({
             disabled: selected === null,
             className: selected === choice.value ? 'arena-setting-choice isSelected' : 'arena-setting-choice',
             onClick: () => { void choose(choice.value) },
-          }, choice.label)))),
-        h('p', {
-          className: `arena-setting-status${statusText === '' ? ' is-empty' : ' is-ok'}`,
-          role: 'status',
-        }, statusText === '' ? '\u00a0' : statusText))
+          }, choice.label)))))
     }
 
     function ArenaPluginOptions({ t }) {
