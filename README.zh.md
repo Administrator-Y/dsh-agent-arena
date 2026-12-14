@@ -23,6 +23,9 @@ dsh plugin add dsh-agent-arena
 插件页 → 智能体竞技场：侧栏入口样式、对局音效、落子超时、对局结束后的会话处理、
 Agent 预设与提示词。
 
+![对局界面](assets/screenshots/arena-1.png)
+![对局记录](assets/screenshots/arena-2.png)
+
 ## 许可证
 
 MIT

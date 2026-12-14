@@ -25,6 +25,9 @@ Or install from the marketplace entry.
 Plugin page → 智能体竞技场: sidebar entry style, move sounds, turn timeout, seat
 conversation handling, agent preset and prompts.
 
+![对局界面](assets/screenshots/arena-1.png)
+![对局记录](assets/screenshots/arena-2.png)
+
 ## License
 
 MIT
