@@ -316,7 +316,6 @@ window.__ModuleLoader__.load({
         chooseRed: 'Red plays',
         chooseBlack: 'Black plays',
         waitingStart: 'Choose who plays each side, and a model for every AI seat.',
-        noMatches: 'No matches yet. Create one to begin.',
         loading: 'Loading…',
         loadFailed: 'Could not reach the arena service',
         illegalMove: 'Illegal move',
@@ -477,7 +476,6 @@ window.__ModuleLoader__.load({
         chooseRed: '红方',
         chooseBlack: '黑方',
         waitingStart: '为红黑双方各选一位选手；AI 席位还需要选择模型。',
-        noMatches: '还没有对局，点击「新对局」开始。',
         loading: '加载中…',
         loadFailed: '无法连接竞技场服务',
         illegalMove: '非法着法',
@@ -3738,6 +3736,13 @@ window.__ModuleLoader__.load({
         return undefined
       }, [visible])
 
+      // The form is what opens when there is no match, so its model and workspace lists
+      // load on open rather than waiting for a click that no longer happens.
+      useEffect(() => {
+        if (!visible || loading || matches.length > 0) return
+        void openCatalogOnce()
+      }, [visible, loading, matches.length, openCatalogOnce])
+
       // Closed means nothing is rendered at all. Placed after every hook so the
       // hook order stays stable across renders; the sidebar entry is the only
       // way back in, so no launcher is kept on screen.
@@ -3827,17 +3832,11 @@ window.__ModuleLoader__.load({
           : h('div', { className: 'arena-rows' },
             matches.map((match) => matchRow(match, () => setBoardPanel(null))))))
 
-      const emptyState = h('div', { className: 'arena-body' },
-        h('div', { className: 'arena-empty' }, t('noMatches')),
-        h('div', { className: 'arena-btn-row' },
-          h('button', {
-            type: 'button',
-            className: 'arena-btn arena-btn-primary',
-            onClick: () => { setCreating(true); setBoardPanel(null); void openCatalogOnce() },
-          }, t('newMatch'))))
-
+      // No empty screen. With no match to show, the form IS the panel's content; an
+      // empty page whose only element was another 新对局 button repeated the one in the
+      // title bar, and two buttons that do the same thing is one too many.
       const bodyContent = selected === null
-        ? emptyState
+        ? null
         : h(MatchView, {
           view: selected,
           onMove,
@@ -3855,13 +3854,18 @@ window.__ModuleLoader__.load({
 
       const inner = loading
         ? h('div', { className: 'arena-body' }, h('div', { className: 'arena-empty' }, t('loading')))
-        : creating
+        : creating || matches.length === 0
           ? h(NewMatchForm, {
             catalog,
             workspaces,
             games,
             onCreate,
-            onCancel: () => setCreating(false),
+            onCancel: () => {
+              setCreating(false)
+              // With no match to fall back to, 取消 closes the panel instead of
+              // landing on a screen that was removed for being pointless.
+              if (matches.length === 0) ARENA_STORE.set(false)
+            },
             t,
           })
           : bodyContent
