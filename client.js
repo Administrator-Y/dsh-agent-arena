@@ -311,13 +311,11 @@ window.__ModuleLoader__.load({
         resignConfirmNo: 'Cancel',
         thinkingFor: 'thinking',
         secondsShort: 's',
-        vsAi: 'Human vs AI',
-        aiVsAi: 'AI vs AI',
-        humanVsHuman: 'Human vs Human',
-        chooseMode: 'Mode',
+        kindAi: 'AI',
+        kindHuman: 'Human',
         chooseRed: 'Red plays',
         chooseBlack: 'Black plays',
-        waitingStart: 'Choose a mode and both models to start.',
+        waitingStart: 'Choose who plays each side, and a model for every AI seat.',
         noMatches: 'No matches yet. Create one to begin.',
         loading: 'Loading…',
         loadFailed: 'Could not reach the arena service',
@@ -474,13 +472,11 @@ window.__ModuleLoader__.load({
         resignConfirmNo: '取消',
         thinkingFor: '已思考',
         secondsShort: '秒',
-        vsAi: '人 vs AI',
-        aiVsAi: 'AI vs AI',
-        humanVsHuman: '人 vs 人',
-        chooseMode: '对局模式',
+        kindAi: 'AI',
+        kindHuman: '人类',
         chooseRed: '红方',
         chooseBlack: '黑方',
-        waitingStart: '请选择对局模式，并为双方各选一个模型。',
+        waitingStart: '为红黑双方各选一位选手；AI 席位还需要选择模型。',
         noMatches: '还没有对局，点击「新对局」开始。',
         loading: '加载中…',
         loadFailed: '无法连接竞技场服务',
@@ -2852,7 +2848,12 @@ window.__ModuleLoader__.load({
       const isZh = /[\u4e00-\u9fff]/.test(t('red'))
       const gameLabel = (game) => (isZh ? game.title?.zh : game.title?.en)
         ?? game.title?.en ?? game.id
-      const [mode, setMode] = useState('human-vs-ai')
+      // Each side decides for itself who sits there: a person or an agent. The old
+      // three-way "mode" picker could not express an arbitrary pairing -- it only
+      // restated what the two seats already say -- so the form has no mode at all.
+      // Default pairing stays Red AI / Black human, the same as before.
+      const [redKind, setRedKind] = useState('ai')
+      const [blackKind, setBlackKind] = useState('human')
       // Same lesson as the workspace picker: `options` arrives asynchronously,
       // so a useState initializer would capture an empty list. `null` means "not
       // chosen yet — follow the default index", and the default is derived from
@@ -2895,8 +2896,8 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
 
-      const redIsAi = mode !== 'human-vs-human'
-      const blackIsAi = mode === 'ai-vs-ai'
+      const redIsAi = redKind === 'ai'
+      const blackIsAi = blackKind === 'ai'
       const needsWorkspace = redIsAi || blackIsAi
 
       const submit = useCallback(async () => {
@@ -2930,6 +2931,44 @@ window.__ModuleLoader__.load({
 
       const disabled = options.length === 0 || busy
 
+      /**
+       * Who plays one side, and -- when it is an agent -- which model it thinks with.
+       *
+       * Each seat carries its own choice; there is no global mode to keep in sync.
+       */
+      const seatField = (side, kind, setKind, pickValue, setPick, effort, setEffort) => {
+        const sideLabel = side === 'red' ? t('chooseRed') : t('chooseBlack')
+        return h('div', { className: 'arena-field' },
+          h('span', { className: 'arena-label' }, sideLabel),
+          h('div', { className: 'arena-tabs', role: 'radiogroup', 'aria-label': sideLabel },
+            [['ai', t('kindAi')], ['human', t('kindHuman')]].map(([value, label]) => h('button', {
+              key: value,
+              type: 'button',
+              role: 'radio',
+              'aria-checked': kind === value,
+              className: `arena-tab${kind === value ? ' arena-tab-active' : ''}`,
+              onClick: () => setKind(value),
+            }, label))),
+          kind === 'ai' ? h(React.Fragment, null,
+            h('select', {
+              className: 'arena-select',
+              'aria-label': `${sideLabel} · ${t('model')}`,
+              value: pickValue,
+              onChange: (event) => {
+                setPick(Number(event.target.value))
+                // Levels are per model; a level chosen for one may not exist on the
+                // next, so return to that model's own default.
+                setEffort(null)
+              },
+            }, options.map((option, index) => h('option', { key: `${option.provider}/${option.model}`, value: index }, option.label))),
+            h(EffortRow, {
+              option: options[pickValue],
+              value: effort,
+              onPick: setEffort,
+              t,
+            })) : null)
+      }
+
       return h('div', { className: 'arena-body' },
         gameChoices.length > 1
           ? h('div', { className: 'arena-field' },
@@ -2941,52 +2980,10 @@ window.__ModuleLoader__.load({
             }, gameChoices.map((game) => h('option', { key: game.id, value: game.id },
               gameLabel(game)))))
           : null,
-        h('div', { className: 'arena-field' },
-          h('span', { className: 'arena-label' }, t('chooseMode')),
-          h('div', { className: 'arena-tabs' },
-            [['human-vs-ai', t('vsAi')], ['ai-vs-ai', t('aiVsAi')], ['human-vs-human', t('humanVsHuman')]]
-              .map(([value, label]) => h('button', {
-                key: value,
-                type: 'button',
-                className: `arena-tab${mode === value ? ' arena-tab-active' : ''}`,
-                onClick: () => setMode(value),
-              }, label)))),
-        redIsAi ? h(React.Fragment, null,
-          h('div', { className: 'arena-field' },
-            h('span', { className: 'arena-label' }, `${t('chooseRed')} · ${t('model')}`),
-            h('select', {
-              className: 'arena-select',
-              value: redPick,
-              onChange: (event) => {
-                setPickedRed(Number(event.target.value))
-                // Levels are per model; a level chosen for one may not exist on
-                // the next, so return to that model's own default.
-                setRedEffort(null)
-              },
-            }, options.map((option, index) => h('option', { key: `${option.provider}/${option.model}`, value: index }, option.label)))),
-          h(EffortRow, {
-            option: options[redPick],
-            value: redEffort,
-            onPick: setRedEffort,
-            t,
-          })) : null,
-        blackIsAi ? h(React.Fragment, null,
-          h('div', { className: 'arena-field' },
-            h('span', { className: 'arena-label' }, `${t('chooseBlack')} · ${t('model')}`),
-            h('select', {
-              className: 'arena-select',
-              value: blackPick,
-              onChange: (event) => {
-                setPickedBlack(Number(event.target.value))
-                setBlackEffort(null)
-              },
-            }, options.map((option, index) => h('option', { key: `${option.provider}/${option.model}`, value: index }, option.label)))),
-          h(EffortRow, {
-            option: options[blackPick],
-            value: blackEffort,
-            onPick: setBlackEffort,
-            t,
-          })) : null,
+        // Black sits at the top of the board, so the form lists Black first: the
+        // form and the board should not disagree about who is where.
+        seatField('black', blackKind, setBlackKind, blackPick, setPickedBlack, blackEffort, setBlackEffort),
+        seatField('red', redKind, setRedKind, redPick, setPickedRed, redEffort, setRedEffort),
         // Player sessions land in this workspace as ordinary conversations, so
         // name it instead of letting the platform guess.
         needsWorkspace && availableWorkspaces.length > 0
