@@ -2849,9 +2849,10 @@ window.__ModuleLoader__.load({
       // Each side decides for itself who sits there: a person or an agent. The old
       // three-way "mode" picker could not express an arbitrary pairing -- it only
       // restated what the two seats already say -- so the form has no mode at all.
-      // Default pairing stays Red AI / Black human, the same as before.
+      // Both seats start as AI: the usual game is a model playing a model, and the
+      // human options are one click away on either side.
       const [redKind, setRedKind] = useState('ai')
-      const [blackKind, setBlackKind] = useState('human')
+      const [blackKind, setBlackKind] = useState('ai')
       // Same lesson as the workspace picker: `options` arrives asynchronously,
       // so a useState initializer would capture an empty list. `null` means "not
       // chosen yet — follow the default index", and the default is derived from
