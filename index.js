@@ -341,6 +341,43 @@ export function apply(ctx) {
         }
       }
     },
+
+    /**
+     * Stop a seat's in-flight turn because the match just ended, and say why.
+     *
+     * Cancelling the turn ends the model's work. Without the message that follows,
+     * the seat would only see a turn that stopped, with nobody saying who won; the
+     * message is what the model would otherwise have to guess.
+     *
+     * @param {object} match
+     * @param {{winner: string|null, reason: string, by?: string, side: string}} ending
+     */
+    async interruptTurn(match, ending) {
+      const player = (match.players ?? []).find((entry) => entry.side === ending.side)
+      const sessionId = player?.sessionId
+      if (typeof sessionId !== 'string' || sessionId === '') return
+      try {
+        const cancelled = ctx.sessionController.cancel({ sessionId })
+        if (cancelled !== null && typeof cancelled === 'object' && typeof cancelled.then === 'function') {
+          await cancelled
+        }
+        trace(`${ending.side} turn cancelled: the match is over`, { matchId: match.id })
+      } catch (error) {
+        warn('arena: cancelling a seat turn after the match ended failed', error)
+        return
+      }
+      try {
+        await ctx.sessionController.prompt({
+          sessionId,
+          requestId: globalThis.crypto?.randomUUID?.() ?? `req-${Date.now()}`,
+          mode: 'queue',
+          content: [{ type: 'text', text: seatEndNotice(ending, promptSettings.get().lang) }],
+        }, new AbortController().signal)
+        trace(`${ending.side} seat told the match is over`, { sessionId })
+      } catch (error) {
+        warn('arena: could not tell a seat the match is over', error)
+      }
+    },
   }
 
   const promptSettings = new PromptSettingsStore({ warn })
@@ -560,6 +597,40 @@ function wakeAndWait(ctx, sessionId, {
         reject(error)
       })
   })
+}
+
+/**
+ * One sentence for a seat whose turn was cut short by the end of the match.
+ *
+ * The model is told what happened and to stop; a human reading the seat conversation
+ * sees the same line.
+ *
+ * @param {{winner: string|null, reason: string, by?: string, side: string}} ending
+ * @param {'zh'|'en'} lang
+ */
+export function seatEndNotice(ending, lang) {
+  const zh = lang === 'zh'
+  const name = (side) => (zh
+    ? (side === 'red' ? '红方' : '黑方')
+    : (side === 'red' ? 'Red' : 'Black'))
+  let outcome
+  if (ending.reason === 'resign' && ending.winner !== null && ending.winner !== undefined) {
+    // `by` is the seat that resigned; the winner is the other side.
+    const loser = ending.by === 'red' || ending.by === 'black' ? ending.by : (ending.winner === 'red' ? 'black' : 'red')
+    outcome = zh
+      ? `${name(loser)}认输，${name(ending.winner)}获胜`
+      : `${name(loser)} resigned — ${name(ending.winner)} wins`
+  } else if (ending.winner === 'draw') {
+    outcome = zh ? '双方和棋' : 'the game is drawn'
+  } else if (ending.winner === null || ending.winner === undefined) {
+    outcome = zh ? '对局已中止' : 'the match was aborted'
+  } else {
+    outcome = zh ? `${name(ending.winner)}获胜` : `${name(ending.winner)} wins`
+  }
+  const mine = name(ending.side)
+  return zh
+    ? `【竞技场】本局已结束：${outcome}。你（${mine}）无需再落子，也不要再调用任何对局工具；直接结束这一回合即可。`
+    : `[Arena] The match is over: ${outcome}. You (${mine}) do not need to move again — do not call any arena tools; just end this turn.`
 }
 
 /**
