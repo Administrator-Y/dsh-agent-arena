@@ -468,9 +468,31 @@ function workspaceChoices(ctx) {
   const items = workspaces.map((workspace) => ({
     id: workspace.id,
     title: workspace.title,
-    path: workspace.path,
+    path: workspaceDirectory(ctx, workspace),
   }))
   return { items, defaultId: items[0]?.id }
+}
+
+/**
+ * The directory a workspace's Sessions start in.
+ *
+ * DSH 0.4 moved the directory off `Workspace` into the workspace's default
+ * environment (`workspaceRegistry.environments.mainDirectory`); a workspace no
+ * longer carries `path`. Older builds still have `path` and no environments, so
+ * that remains the fallback. The window shows this only as a tooltip, so a
+ * workspace whose environment cannot be read yields `undefined`.
+ */
+function workspaceDirectory(ctx, workspace) {
+  try {
+    const environments = ctx.workspaceRegistry?.environments
+    if (environments !== undefined && typeof environments.mainDirectory === 'function') {
+      return environments.mainDirectory(workspace.defaultEnvironmentId)
+    }
+  } catch {
+    // Fall through to the pre-0.4 shape below.
+  }
+  if (typeof workspace.path === 'string' && workspace.path !== '') return workspace.path
+  return undefined
 }
 
 /** Resolve a requested workspace id, falling back to the default. */
